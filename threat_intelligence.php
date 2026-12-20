@@ -2,6 +2,31 @@
 
 final class MailThreatIntelligence
 {
+    private static ?string $cacheRoot = null;
+    private static bool $configured = false;
+
+    public static function configure($path = null): void
+    {
+        $path = $path ?? getenv('MAILCLASSIFICATION_THREAT_CACHE');
+        // Preserve existing deployments when no override is provided.
+        if ($path === false || $path === null) {
+            $path = __DIR__ . '/threat-cache';
+        }
+        self::$configured = true;
+        self::$cacheRoot = is_string($path)
+            && str_starts_with($path, '/')
+            && !str_contains($path, "\0")
+            ? rtrim($path, '/') : null;
+    }
+
+    private static function cacheRoot(): ?string
+    {
+        if (!self::$configured) {
+            self::configure();
+        }
+        return self::$cacheRoot ?: null;
+    }
+
     private static function esc(string $value): string
     {
         return htmlspecialchars(
@@ -31,22 +56,24 @@ final class MailThreatIntelligence
 
     private static function requestDiscovery(
         string $target
-    ): void {
+    ): bool {
         static $submitted = [];
 
-        if (
-            strlen($target) > 253 ||
-            isset($submitted[$target]) ||
-            count($submitted) >= 5
-        ) {
-            return;
+        if (isset($submitted[$target])) {
+            return $submitted[$target];
         }
 
-        $submitted[$target] = true;
+        if (strlen($target) > 253 || count($submitted) >= 5) {
+            return false;
+        }
 
-        $socket = __DIR__
-            . '/threat-cache/discovery/request.sock';
+        $submitted[$target] = false;
+        $root = self::cacheRoot();
+        if ($root === null) {
+            return false;
+        }
 
+        $socket = $root . '/discovery/request.sock';
         $connection = @stream_socket_client(
             'unix://' . $socket,
             $errno,
@@ -55,22 +82,19 @@ final class MailThreatIntelligence
         );
 
         if ($connection === false) {
-            return;
+            return false;
         }
 
         try {
             stream_set_blocking($connection, false);
 
-            $payload = json_encode([
-                'target' => $target
-            ]);
-
+            $payload = json_encode(['target' => $target]);
             if ($payload !== false) {
-                @fwrite(
-                    $connection,
-                    $payload . "\n"
-                );
+                $payload .= "\n";
+                $submitted[$target] =
+                    @fwrite($connection, $payload) === strlen($payload);
             }
+            return $submitted[$target];
         } finally {
             fclose($connection);
         }
@@ -95,15 +119,20 @@ final class MailThreatIntelligence
 
         $ip = inet_ntop($packed);
 
-        $path = __DIR__ . '/threat-cache/'
+        $root = self::cacheRoot();
+        if ($root === null) {
+            return '';
+        }
+        $path = $root . '/'
             . hash('sha384', $ip) . '.json';
 
         if (!is_file($path) || !is_readable($path)) {
-            self::requestDiscovery($ip);
+            $submitted = self::requestDiscovery($ip);
 
             return self::row(
                 'Inteligência de ameaças',
-                'Investigação em segundo plano'
+                $submitted ? 'Investigação em segundo plano'
+                    : 'Serviço de investigação indisponível'
             );
         }
 
@@ -231,15 +260,20 @@ final class MailThreatIntelligence
             return '';
         }
 
-        $path = __DIR__ . '/threat-cache/domains/'
+        $root = self::cacheRoot();
+        if ($root === null) {
+            return '';
+        }
+        $path = $root . '/domains/'
             . hash('sha384', $domain) . '.json';
 
         if (!is_readable($path)) {
-            self::requestDiscovery($domain);
+            $submitted = self::requestDiscovery($domain);
 
             return self::row(
                 'Inteligência de ameaças',
-                'Investigação em segundo plano'
+                $submitted ? 'Investigação em segundo plano'
+                    : 'Serviço de investigação indisponível'
             );
         }
 

@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+config.inc.php
+*.pem
+*.key
+*.p12
+*.pfx
+*.sock
+*.log
+threat-cache/

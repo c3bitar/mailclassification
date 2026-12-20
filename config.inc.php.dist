@@ -1,0 +1,5 @@
+<?php
+// Copy the setting into Roundcube's active config/config.inc.php.
+// null uses the environment, then the legacy plugin-relative cache path.
+$config['mailclassification_threat_cache'] = null;
+// Use an absolute path outside the webroot, or '' to disable intelligence.

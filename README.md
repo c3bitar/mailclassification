@@ -1,0 +1,108 @@
+# MailClassification para Roundcube
+
+Plugin de classificação manual de e-mails e visualização protegida da pasta de phishing. Distribuído sob licença MIT.
+
+## Funcionalidades
+
+- Menu **Classificar** para mover mensagens selecionadas para Indesejados, Spam ou Phishing.
+- Ícones próprios e agrupamento dessas pastas na barra lateral e no seletor nativo de pastas.
+- Leitura protegida de mensagens na pasta Phishing: sanitização HTML, bloqueio visual de links e imagens e exibição de destinos suspeitos.
+- Confirmação antes de movimentar mensagens para fora da pasta Phishing ou de listagens mistas.
+- Integração opcional com um serviço local de inteligência de ameaças (cache RDAP/RIPEstat e investigação via socket Unix).
+
+O plugin não classifica mensagens automaticamente no servidor, não envia denúncias a blocklists por conta própria e não substitui o antispam, antivirus ou controles de anexos do MTA. É independente do [MailSecurity](https://github.com/c3bitar/mailsecurity).
+
+## Requisitos
+
+- Roundcube com API de plugins, acesso IMAP e tema compatível com o toolbar e os seletores utilizados pelo plugin.
+- PHP 8.0 ou superior, extensões DOM/libxml e mbstring e requisitos do próprio Roundcube.
+- Git e sha384sum para instalar e verificar o código.
+- Pastas IMAP Indesejados e Phishing, além da pasta de spam configurada no Roundcube.
+
+A compatibilidade com versões e temas específicos do Roundcube deve ser validada em ambiente de teste.
+
+## Instalação
+
+Identifique o diretório de instalação do Roundcube (o caminho abaixo é um exemplo):
+
+```sh
+RC=/var/www/roundcube
+cd "$RC/plugins"
+git clone https://github.com/c3bitar/mailclassification.git mailclassification
+cd mailclassification
+sha384sum -c SHA384SUMS
+find . -type f \( -name '*.php' -o -name '*.inc' \) -exec php -l {} \;
+```
+
+Em caso de repositório privado, autentique-se com uma conta GitHub autorizada. Não prossiga se a verificação falhar.
+
+Crie e assine as pastas IMAP **Indesejados** e **Phishing** em Configurações > Pastas no Roundcube, se ainda não existirem. Confira a pasta especial de Spam/Junk. O menu usa o nome IMAP de Spam definido pelo Roundcube (ou Spam como alternativa); Indesejados e Phishing são nomes definidos pelo plugin.
+
+No arquivo de configuração ativo, normalmente config/config.inc.php ou /etc/roundcube/config.inc.php, adicione o plugin à lista existente:
+
+```php
+$config['plugins'][] = 'mailclassification';
+```
+
+Se também usar MailSecurity, mantenha as duas entradas. Não sobrescreva a lista de plugins já habilitados. O código deve ser legível, mas não gravável, pelo usuário do processo PHP. Não use chmod 777.
+
+## Inteligência de ameaças (opcional)
+
+O serviço externo de investigação não acompanha este repositório. As funcionalidades de classificação e leitura protegida não dependem dele.
+
+Por padrão, o plugin procura o cache relativo ao seu diretório, em threat-cache/. Recomenda-se usar um caminho fora do diretório público do servidor web. Configure no Roundcube:
+
+```php
+$config['mailclassification_threat_cache'] = '/var/lib/mailclassification/threat-cache';
+```
+
+Ou forneça uma variável de ambiente ao processo PHP:
+
+```dotenv
+MAILCLASSIFICATION_THREAT_CACHE=/var/lib/mailclassification/threat-cache
+```
+
+A configuração Roundcube tem prioridade. Use null (ou omita a chave) para consultar a variável de ambiente; use uma string vazia para desativar a integração. Veja [.env.example](.env.example) e [config.inc.php.dist](config.inc.php.dist). Arquivos .env não são carregados automaticamente pelo plugin.
+
+O serviço externo deve gravar JSON de IP em <cache>/<SHA384 do IP normalizado>.json e de domínio em <cache>/domains/<SHA384 do domínio normalizado>.json, com identidade correspondente e expiração Unix futura. Consulte threat_intelligence.php para o esquema. O socket <cache>/discovery/request.sock recebe uma linha JSON com a propriedade target (IP público ou domínio). Sem o socket, cache válido ainda pode ser exibido, mas não haverá investigação nova. Não confie em resultados não verificados; a infraestrutura de um domínio não comprova a autoria de um golpe.
+
+Monte o cache como somente leitura para o PHP sempre que possível; permita acesso ao socket apenas aos processos autorizados. Não publique o cache, mensagens ou credenciais.
+
+## Docker
+
+Inclua o código na imagem personalizada ou monte o diretório mailclassification em plugins/mailclassification dentro do container Roundcube. Use montagem somente leitura, persistindo config e cache separadamente.
+
+Exemplo de fragmento do Compose (adapte os caminhos internos e o nome do serviço à sua instalação):
+
+```yaml
+services:
+  roundcube:
+    environment:
+      MAILCLASSIFICATION_THREAT_CACHE: /var/lib/mailclassification/threat-cache
+    volumes:
+      - ./mailclassification:/var/www/html/plugins/mailclassification:ro
+      - ./threat-cache:/var/lib/mailclassification/threat-cache:ro
+```
+
+Se não utilizar inteligência de ameaças, omita a montagem do cache e configure a variável como string vazia. Valide o Compose e recrie somente o serviço Roundcube, se necessário.
+
+## Testes e segurança
+
+1. Abra uma caixa com mensagens de teste e selecione uma mensagem: o menu Classificar deve ser habilitado.
+2. Confira cada destino usando mensagens descartáveis, inclusive a pasta especial Spam.
+3. Visualize uma mensagem HTML de teste na pasta Phishing; confira que links e imagens não são carregados diretamente pelo corpo protegido.
+4. Teste o aviso ao mover mensagens para fora da pasta Phishing e o cancelamento da operação.
+5. Confirme que e-mails de outras pastas e os demais plugins continuam funcionando.
+6. Se houver cache de inteligência, teste resultados válidos, expirados e ausência do socket. Confira os logs do Roundcube e PHP.
+
+O tratamento de anexos e outras interfaces de abertura de mensagens deve ser validado separadamente: a visualização protegida não é uma sandbox completa. Não use e-mails reais maliciosos para teste sem ambiente isolado. Mantenha o Roundcube e o PHP atualizados.
+
+Execute também o teste CLI offline: `php threat-cache-config-test.php`.
+
+## Atualização e remoção
+
+Faça backup das personalizações locais e configuração. Revise o diff de novas versões e atualize com git pull --ff-only; verifique o manifesto e a sintaxe. Para desativar, retire mailclassification da lista de plugins. Remover o plugin não exclui as pastas IMAP; não apague mensagens ou o cache sem necessidade.
+
+## Licença
+
+[MIT](LICENSE). Componentes de terceiros permanecem sujeitos às respectivas licenças.
