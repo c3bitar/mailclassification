@@ -1,0 +1,442 @@
+a.classify-phishing::before,
+a.classify-unwanted::before {
+    content: "" !important;
+    display: inline-block;
+    width: 1.25em;
+    height: 1.25em;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+}
+
+a.classify-phishing::before,
+#mailboxlist li.mailbox.phishing > a::before {
+    content: "" !important;
+    background: url("mask.svg") center/contain no-repeat;
+}
+
+a.classify-unwanted::before,
+#mailboxlist li.mailbox.indesejados > a::before {
+    content: "" !important;
+    background: url("unwanted.svg") center/contain no-repeat;
+}
+
+/* Icones personalizados das caixas IMAP. */
+
+#mailboxlist li.classification-phishing > a::before,
+#mailboxlist li.classification-unwanted > a::before {
+    content: "" !important;
+    display: inline-block !important;
+    width: 1.25em !important;
+    height: 1.25em !important;
+    background-position: center !important;
+    background-repeat: no-repeat !important;
+    background-size: contain !important;
+    vertical-align: middle;
+}
+
+#mailboxlist li.classification-phishing > a::before {
+    background-image: url("mask.svg") !important;
+}
+
+#mailboxlist li.classification-unwanted > a::before {
+    background-image: url("unwanted.svg") !important;
+}
+
+a.classify-menu::before {
+    content: "\f3ed" !important;
+}
+
+a.classify-menu .inner::after {
+    content: " \25BE";
+}
+
+#classification-popup {
+    position: fixed;
+    z-index: 10000;
+    min-width: 190px;
+    padding: 5px;
+    border: 1px solid #a0a0a0;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #303840;
+    box-shadow: 0 5px 18px rgba(0,0,0,.18);
+}
+
+#classification-popup button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+#classification-popup button:hover,
+#classification-popup button:focus {
+    background: #e5edf5;
+}
+
+#classification-popup button::before {
+    content: "";
+    display: inline-block;
+    width: 23px;
+    height: 23px;
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+#classification-popup button.unwanted::before {
+    background-image: url("unwanted.svg");
+}
+
+#classification-popup button.phishing::before {
+    background-image: url("mask.svg");
+}
+
+#classification-popup button.spam::before {
+    background-image: url("spam.svg");
+}
+
+/* Spam passa para o menu Classificar.
+   Nao e lixo continua disponivel. */
+#layout-content .toolbar a.junk,
+#layout-content .header a.junk {
+    display: none !important;
+}
+
+html.dark-mode #classification-popup {
+    background: #252a30;
+    color: #ffffff;
+}
+
+html.dark-mode #classification-popup button:hover,
+html.dark-mode #classification-popup button:focus {
+    background: #404850;
+}
+
+/* Pastas principais de classificacao. */
+
+#mailboxlist li.classification-unwanted > a,
+#mailboxlist li.classification-phishing > a {
+    font-weight: 700 !important;
+}
+
+#mailboxlist li.classification-unwanted > a::before,
+#mailboxlist li.classification-phishing > a::before {
+    width: 1.2em !important;
+    height: 1.2em !important;
+    background-size: contain !important;
+}
+
+/* Visualizacao protegida de phishing. */
+
+.phishing-safe-warning {
+    color: #b91c1c !important;
+    background: #fff1f2 !important;
+    border: 2px solid #dc2626;
+    border-radius: 8px;
+    padding: 15px;
+    margin: 10px 0 18px;
+    font-weight: 700;
+}
+
+.phishing-safe-warning::before {
+    content: "";
+    display: inline-block;
+    width: 26px;
+    height: 26px;
+    margin-right: 10px;
+    vertical-align: middle;
+    background: url("mask.svg") center/contain no-repeat;
+}
+
+.phishing-safe-warning small {
+    display: block;
+    margin-top: 8px;
+    font-weight: normal;
+}
+
+.phishing-safe-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+    padding: 12px;
+}
+
+.phishing-blocked-url {
+    color: #dc2626 !important;
+    font-weight: 700;
+    cursor: not-allowed;
+    overflow-wrap: anywhere;
+}
+
+.phishing-blocked-url::before {
+    content: "";
+    display: inline-block;
+    width: 19px;
+    height: 19px;
+    margin: 0 6px;
+    vertical-align: middle;
+    background: url("mask.svg") center/contain no-repeat;
+}
+
+html.dark-mode .phishing-safe-warning {
+    background: #35191e !important;
+    color: #fca5a5 !important;
+}
+
+html.dark-mode .phishing-blocked-url {
+    color: #f87171 !important;
+}
+
+/* Visualizacao HTML protegida - versao 2 */
+
+.phishing-safe-html {
+    isolation: isolate;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    padding: 8px;
+}
+
+.phishing-link-target {
+    display: block;
+    margin: 5px 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.phishing-safe-html .phishing-blocked-url {
+    color: #dc2626 !important;
+    font-family: Arial, sans-serif !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    cursor: not-allowed !important;
+    text-decoration: none !important;
+}
+
+.phishing-protected-image {
+    display: inline-flex !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    max-width: 100%;
+    overflow: hidden;
+    border: 1px solid #9ca3af;
+    border-radius: 5px;
+    background: #e5e7eb !important;
+    color: #374151 !important;
+    font: 12px Arial, sans-serif !important;
+    gap: 5px;
+    text-align: center;
+}
+
+.phishing-image-eye {
+    display: block;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    background: url("eye-off.svg") center/contain no-repeat;
+}
+
+.phishing-protected-image small {
+    max-width: 95%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+html.dark-mode .phishing-protected-image {
+    background: #374151 !important;
+    color: #e5e7eb !important;
+}
+
+/* Evidencia reforcada de destinos suspeitos */
+
+.phishing-safe-html .phishing-blocked-url,
+.phishing-safe-text .phishing-blocked-url {
+    display: block !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    background: #fff1f2 !important;
+    color: #b91c1c !important;
+    border: 2px solid #dc2626 !important;
+    border-left: 6px solid #b91c1c !important;
+    border-radius: 8px !important;
+    padding: 14px 16px !important;
+    margin: 18px auto !important;
+    max-width: 100% !important;
+    width: fit-content;
+    min-width: min(280px, 100%);
+    text-align: left !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    font-family: Arial, sans-serif !important;
+    line-height: 1.5 !important;
+    cursor: not-allowed !important;
+}
+
+.phishing-blocked-url::before {
+    width: 34px !important;
+    height: 34px !important;
+    margin: 0 10px 0 0 !important;
+    vertical-align: middle !important;
+}
+
+.phishing-evidence-title {
+    display: inline-block;
+    font-size: 15px !important;
+    font-weight: 800 !important;
+    color: #991b1b !important;
+    vertical-align: middle;
+}
+
+.phishing-destination-label {
+    display: block;
+    margin-top: 12px;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    letter-spacing: .5px;
+}
+
+.phishing-destination-host {
+    display: block;
+    font-size: 21px !important;
+    font-weight: 800 !important;
+    margin: 3px 0 10px;
+}
+
+.phishing-evidence-address {
+    display: block;
+    font-family: monospace !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    padding: 9px;
+    background: #fee2e2 !important;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+}
+
+.phishing-evidence-footer {
+    display: block;
+    border-top: 1px solid #fca5a5;
+    margin-top: 12px;
+    padding-top: 8px;
+    font-size: 11px !important;
+}
+
+html.dark-mode .phishing-blocked-url {
+    background: #35191e !important;
+    color: #fca5a5 !important;
+}
+
+html.dark-mode .phishing-evidence-title {
+    color: #fca5a5 !important;
+}
+
+html.dark-mode .phishing-evidence-address {
+    background: #501c24 !important;
+    color: #fecaca !important;
+}
+
+/* Inteligencia de ameacas */
+
+.threat-intel {
+    display: block;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #fca5a5;
+    overflow-wrap: anywhere;
+}
+
+.threat-intel-title {
+    display: block;
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    margin-bottom: 10px;
+}
+
+.threat-intel-row {
+    display: block;
+    margin: 7px 0;
+}
+
+.threat-intel-label {
+    display: block;
+    font-size: 10px !important;
+    font-weight: 600 !important;
+    text-transform: uppercase;
+    opacity: .85;
+}
+
+.threat-intel-value {
+    display: block;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    overflow-wrap: anywhere;
+}
+
+.threat-intel-note {
+    display: block;
+    margin-top: 12px;
+    font-size: 10px !important;
+    font-weight: 400 !important;
+    line-height: 1.5;
+}
+
+
+/* BEGIN painelglobal-folder-menu-v1 */
+/* Classes exclusive to the native Move/Copy folder selector. */
+li.pg-selector-unwanted > a::before,
+li.pg-selector-phishing > a::before {
+    content: "" !important;
+    display: inline-block !important;
+    width: 1.25em !important;
+    height: 1.25em !important;
+    background-position: center !important;
+    background-size: contain !important;
+    background-repeat: no-repeat !important;
+    vertical-align: middle;
+}
+li.pg-selector-unwanted > a::before {
+    background-image: url("unwanted.svg") !important;
+}
+li.pg-selector-phishing > a::before {
+    background-image: url("mask.svg") !important;
+}
+/* END painelglobal-folder-menu-v1 */
+
+/* PAINELGLOBAL_FOLDER_ICONS_V2 */
+
+.folderlist li.pg-selector-unwanted > a,
+.folderlist li.pg-selector-phishing > a {
+    padding-left: 34px !important;
+    background-position: 10px center !important;
+    background-size: 18px 18px !important;
+    background-repeat: no-repeat !important;
+}
+
+.folderlist li.pg-selector-unwanted > a {
+    background-image: url("unwanted.svg") !important;
+}
+
+.folderlist li.pg-selector-phishing > a {
+    background-image: url("mask.svg") !important;
+}
+
+.folderlist li.pg-selector-unwanted > a::before,
+.folderlist li.pg-selector-phishing > a::before {
+    content: none !important;
+    display: none !important;
+}
+
