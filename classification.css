@@ -125,11 +125,6 @@ html.dark-mode #classification-popup button:focus {
 
 /* Pastas principais de classificacao. */
 
-#mailboxlist li.classification-unwanted > a,
-#mailboxlist li.classification-phishing > a {
-    font-weight: 700 !important;
-}
-
 #mailboxlist li.classification-unwanted > a::before,
 #mailboxlist li.classification-phishing > a::before {
     width: 1.2em !important;
