@@ -4,7 +4,8 @@ Plugin de classificação manual, reclassificação automática periódica e vis
 
 ## Funcionalidades
 
-- Menu **Classificar** para mover mensagens selecionadas para Indesejados, Spam ou Phishing.
+- Menu **Classificar** para mover mensagens selecionadas para Lixo Eletrônico, Spam ou Phishing.
+- **Lixo Eletrônico** é o nome exibido no Roundcube para a pasta IMAP `Indesejados`. O ícone é um envelope laranja com alerta. A barra lateral, o seletor de pastas e o menu usam o mesmo destino. O identificador interno e sua subpasta `Indesejados.Hide` continuam disponíveis para os filtros e o treinamento.
 - Reclassificação automática, a cada 15 minutos, das mensagens que já estão em Spam e Phishing, usando o classificador interno no Dovecot.
 - Integração com MailFolderAccess: apagar nessas caixas envia as mensagens para a Hide correspondente; o menu Classificar fica indisponível enquanto uma Hide está aberta.
 - Ícones próprios e agrupamento dessas pastas na barra lateral e no seletor nativo de pastas.
@@ -56,7 +57,7 @@ find . -type f \( -name '*.php' -o -name '*.inc' \) -exec php -l {} \;
 
 Em caso de repositório privado, autentique-se com uma conta GitHub autorizada. Não prossiga se a verificação falhar.
 
-Crie e assine as pastas IMAP **Indesejados** e **Phishing** em Configurações > Pastas no Roundcube, se ainda não existirem. Confira a pasta especial de Spam/Junk. O menu usa o nome IMAP de Spam definido pelo Roundcube (ou Spam como alternativa); Indesejados e Phishing são nomes definidos pelo plugin.
+Crie e assine as pastas IMAP **Indesejados** e **Phishing** em Configurações > Pastas no Roundcube, se ainda não existirem. Confira a pasta especial de Spam/Junk. O menu usa o nome IMAP de Spam definido pelo Roundcube (ou Spam como alternativa). Se o servidor usar outro identificador para Lixo Eletrônico, configure `mailfolderaccess_unwanted_folder` de acordo com o Dovecot.
 
 No arquivo de configuração ativo, normalmente config/config.inc.php ou /etc/roundcube/config.inc.php, adicione o plugin à lista existente:
 

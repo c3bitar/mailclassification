@@ -1,5 +1,5 @@
 <?php
 $labels = [];
 $labels['classify'] = 'Classify';
-$labels['unwanted'] = 'Unwanted';
+$labels['unwanted'] = 'Junk Mail';
 $labels['phishing'] = 'Phishing';

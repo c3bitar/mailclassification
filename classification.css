@@ -18,12 +18,13 @@ a.classify-phishing::before,
 a.classify-unwanted::before,
 #mailboxlist li.mailbox.indesejados > a::before {
     content: "" !important;
-    background: url("unwanted.svg") center/contain no-repeat;
+    background: url("unwanted.svg?v=2") center/contain no-repeat;
 }
 
 /* Icones personalizados das caixas IMAP. */
 
 #mailboxlist li.classification-phishing > a::before,
+#subscription-table li.classification-unwanted > a::before,
 #mailboxlist li.classification-unwanted > a::before {
     content: "" !important;
     display: inline-block !important;
@@ -39,8 +40,9 @@ a.classify-unwanted::before,
     background-image: url("mask.svg") !important;
 }
 
+#subscription-table li.classification-unwanted > a::before,
 #mailboxlist li.classification-unwanted > a::before {
-    background-image: url("unwanted.svg") !important;
+    background-image: url("unwanted.svg?v=2") !important;
 }
 
 a.classify-menu::before {
@@ -93,7 +95,7 @@ a.classify-menu .inner::after {
 }
 
 #classification-popup button.unwanted::before {
-    background-image: url("unwanted.svg");
+    background-image: url("unwanted.svg?v=2");
 }
 
 #classification-popup button.phishing::before {
@@ -409,7 +411,7 @@ li.pg-selector-phishing > a::before {
     vertical-align: middle;
 }
 li.pg-selector-unwanted > a::before {
-    background-image: url("unwanted.svg") !important;
+    background-image: url("unwanted.svg?v=2") !important;
 }
 li.pg-selector-phishing > a::before {
     background-image: url("mask.svg") !important;
@@ -427,7 +429,7 @@ li.pg-selector-phishing > a::before {
 }
 
 .folderlist li.pg-selector-unwanted > a {
-    background-image: url("unwanted.svg") !important;
+    background-image: url("unwanted.svg?v=2") !important;
 }
 
 .folderlist li.pg-selector-phishing > a {

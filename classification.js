@@ -5,6 +5,26 @@
 
     var menu = null;
 
+    function unwantedFolder() {
+        return rcmail.env.mailclassification_unwanted_folder || 'Indesejados';
+    }
+
+    // Roundcube sets the page title separately from its localized folder tree.
+    function updateFolderTitle() {
+        if (rcmail.env.mailbox !== unwantedFolder() ||
+            (rcmail.env.action && rcmail.env.action !== 'list')) return;
+
+        var label = rcmail.get_label('unwanted', 'mailclassification');
+        var title = document.title;
+        if (title === unwantedFolder() || title.endsWith(' :: ' + unwantedFolder())) {
+            document.title = title.slice(0, -unwantedFolder().length) + label;
+        }
+        var heading = rcmail.gui_objects.mailboxname;
+        if (heading && heading.textContent.trim() === unwantedFolder()) {
+            heading.textContent = label;
+        }
+    }
+
     function inHideFolder() {
         var folder = String(rcmail.env.mailbox || '').toLowerCase();
         var map = rcmail.env.mailfolderaccess_hide_map || {};
@@ -77,7 +97,7 @@
         menu.setAttribute('role', 'menu');
 
         var options = [
-            ['Indesejados', 'Indesejados', 'unwanted'],
+            [rcmail.get_label('unwanted', 'mailclassification'), unwantedFolder(), 'unwanted'],
             ['Spam', rcmail.env.junk_mailbox || 'Spam', 'spam'],
             ['Phishing', 'Phishing', 'phishing']
         ];
@@ -133,7 +153,7 @@
                     item.classList.add('classification-phishing');
                 }
 
-                if (/^Indesejados(?:\s*\d+)?$/i.test(name)) {
+                if (link.getAttribute('rel') === unwantedFolder()) {
                     item.classList.add('classification-unwanted');
                 }
             });
@@ -167,6 +187,7 @@
         }
 
         updateFolderIcons();
+        updateFolderTitle();
 
         var list = document.getElementById('mailboxlist');
 
@@ -197,6 +218,7 @@
         closeMenu();
         updateSelection();
         updateFolderIcons();
+        updateFolderTitle();
     });
 })();
 
@@ -226,7 +248,7 @@
                 spam = item;
             }
 
-            if (/^Indesejados(?:\s*\d+)?$/i.test(name)) {
+            if (item.classList.contains('classification-unwanted')) {
                 unwanted = item;
             }
 
@@ -370,7 +392,8 @@
             return !group.box.virtual &&
                 String(group.id).toLowerCase() === name;
         }
-        var unwanted = groups.find(function (g) { return exact(g, 'indesejados'); });
+        var unwantedId = String(env.mailclassification_unwanted_folder || 'Indesejados').toLowerCase();
+        var unwanted = groups.find(function (g) { return exact(g, unwantedId); });
         var phishing = groups.find(function (g) { return exact(g, 'phishing'); });
         var spam = groups.find(function (g) {
             return !g.box.virtual && env.junk_mailbox &&

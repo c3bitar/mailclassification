@@ -2,9 +2,54 @@
 
 class mailclassification extends rcube_plugin
 {
-    public $task = 'mail';
+    public $task = 'mail|settings';
 
     private array $phishing_parts = [];
+    private string $unwanted_folder;
+
+    /** Translate the visible name only. IMAP and Sieve use the original ID. */
+    public function label_mailboxes($args)
+    {
+        if (is_array($args['list'] ?? null)) {
+            $this->label_unwanted_folder($args['list']);
+        }
+        return $args;
+    }
+
+    private function label_unwanted_folder(array &$folders): void
+    {
+        foreach ($folders as &$folder) {
+            if (($folder['id'] ?? null) === $this->unwanted_folder) {
+                $folder['name'] = $this->gettext('unwanted');
+                $classes = $folder['class'] ?? '';
+                if (!in_array('classification-unwanted', explode(' ', $classes), true)) {
+                    $folder['class'] = trim($classes . ' classification-unwanted');
+                }
+                $folder['realname'] = true;
+                return;
+            }
+            if (!empty($folder['folders']) && is_array($folder['folders'])) {
+                $this->label_unwanted_folder($folder['folders']);
+            }
+        }
+    }
+
+    public function label_subscription($args)
+    {
+        if (isset($args['list'][$this->unwanted_folder])) {
+            $row = &$args['list'][$this->unwanted_folder];
+            $label = rcube::Q($this->gettext('unwanted'));
+            // Keep the subscription checkbox and its IMAP value intact.
+            $row['content'] = str_replace(
+                html::a(['href' => '#'], $row['display']),
+                html::a(['href' => '#'], $label),
+                $row['content']
+            );
+            $row['display'] = $label;
+            $row['class'] .= ' classification-unwanted';
+        }
+        return $args;
+    }
 
     private function phishing_folder(): bool
     {
@@ -67,10 +112,20 @@ class mailclassification extends rcube_plugin
 
     public function init()
     {
-        $this->add_hook('mailclassification_external_check', [$this, 'external_check']);
+        $rc = rcmail::get_instance();
+        $this->unwanted_folder = (string) $rc->config->get('mailfolderaccess_unwanted_folder', 'Indesejados');
         $this->add_texts('localization/', true);
-        $this->include_script('classification.js');
+        $this->add_hook('render_mailboxlist', [$this, 'label_mailboxes']);
+        $this->add_hook('render_folder_selector', [$this, 'label_mailboxes']);
         $this->include_stylesheet('classification.css');
+        if ($rc->task === 'settings') {
+            $this->add_hook('folders_list', [$this, 'label_subscription']);
+            return;
+        }
+
+        $rc->output->set_env('mailclassification_unwanted_folder', $this->unwanted_folder);
+        $this->add_hook('mailclassification_external_check', [$this, 'external_check']);
+        $this->include_script('classification.js');
 
         $this->add_hook(
             'message_part_before',
