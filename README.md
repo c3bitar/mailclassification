@@ -1,17 +1,18 @@
 # MailClassification para Roundcube
 
-Plugin de classificação manual de e-mails e visualização protegida da pasta de phishing. Distribuído sob licença MIT.
+Plugin de classificação manual, reclassificação automática periódica e visualização protegida da pasta de phishing. Distribuído sob licença MIT.
 
 ## Funcionalidades
 
 - Menu **Classificar** para mover mensagens selecionadas para Indesejados, Spam ou Phishing.
+- Reclassificação automática, a cada 15 minutos, das mensagens que já estão em Spam e Phishing, usando o classificador interno no Dovecot.
 - Integração com MailFolderAccess: apagar nessas caixas envia as mensagens para a Hide correspondente; o menu Classificar fica indisponível enquanto uma Hide está aberta.
 - Ícones próprios e agrupamento dessas pastas na barra lateral e no seletor nativo de pastas.
 - Leitura protegida de mensagens na pasta Phishing: sanitização HTML, bloqueio visual de links e imagens e exibição de destinos suspeitos.
 - Confirmação antes de movimentar mensagens para fora da pasta Phishing ou de listagens mistas.
 - Integração opcional com um serviço local de inteligência de ameaças (cache RDAP/RIPEstat e investigação via socket Unix).
 
-O plugin não classifica mensagens automaticamente no servidor, não envia denúncias a blocklists por conta própria e não substitui o antispam, antivirus ou controles de anexos do MTA. É independente do [MailSecurity](https://github.com/c3bitar/mailsecurity).
+O reclassificador não faz a classificação inicial de mensagens novas e não envia denúncias a blocklists. O recebimento continua sob responsabilidade do antispam, antivirus e controles de anexos do MTA. Os indicadores SPF, DKIM e DMARC continuam no [MailSecurity](https://github.com/c3bitar/mailsecurity).
 
 ## Requisitos
 
@@ -21,6 +22,12 @@ O plugin não classifica mensagens automaticamente no servidor, não envia denú
 - Pastas IMAP Indesejados e Phishing, além da pasta de spam configurada no Roundcube.
 
 A compatibilidade com versões e temas específicos do Roundcube deve ser validada em ambiente de teste.
+
+## Reclassificação automática
+
+O serviço revê as pastas Spam e Phishing a cada 15 minutos. Seu código é `server/review.py`, mantido neste repositório e montado somente para leitura no container Dovecot em `/opt/mailclassification/review.py`. O serviço systemd `mail-docker-review` executa esse arquivo dentro do Dovecot; os helpers de aprendizado compartilhados continuam em `/etc/dovecot/learning`.
+
+O processo pode mover mensagens entre Spam, Phishing e Indesejados conforme o resultado da nova análise. Ele não apaga mensagens nem executa a limpeza das pastas Hide. Mensagens classificadas manualmente em Phishing alimentam o mecanismo interno por meio do IMAPSieve do Dovecot.
 
 ## Instalação
 
