@@ -5,6 +5,17 @@
 
     var menu = null;
 
+    function inHideFolder() {
+        var folder = String(rcmail.env.mailbox || '').toLowerCase();
+        var map = rcmail.env.mailfolderaccess_hide_map || {};
+        var delimiter = String(rcmail.env.mailfolderaccess_delimiter || '.').toLowerCase();
+
+        return Object.keys(map).some(function (parent) {
+            var hide = String(map[parent] || '').toLowerCase();
+            return folder === hide || folder.startsWith(hide + delimiter);
+        }) || (!folder && !!rcmail.env.mailfolderaccess_is_hide);
+    }
+
     function closeMenu() {
         if (menu) {
             menu.remove();
@@ -46,6 +57,8 @@
     }
 
     function openMenu() {
+        if (inHideFolder()) return;
+
         if (menu) {
             closeMenu();
             return;
@@ -129,7 +142,7 @@
     function updateSelection() {
         rcmail.enable_command(
             'plugin.classification_menu',
-            selected().length > 0
+            selected().length > 0 && !inHideFolder()
         );
     }
 
@@ -144,6 +157,7 @@
             .forEach(function (a) {
                 a.setAttribute('aria-haspopup', 'menu');
                 a.setAttribute('aria-expanded', 'false');
+                if (inHideFolder()) a.remove();
             });
 
         if (rcmail.message_list) {
@@ -282,6 +296,15 @@
                     ? mbox
                     : (mbox && mbox.id) || ''
             ).toLowerCase();
+
+            var hideMap = this.env.mailfolderaccess_hide_map || {};
+            var destinationIsHide = Object.keys(hideMap).some(function (parent) {
+                return String(hideMap[parent]).toLowerCase() === destination;
+            });
+
+            if (destinationIsHide) {
+                return original.apply(this, arguments);
+            }
 
             var protectedSource =
                 source === 'phishing' ||

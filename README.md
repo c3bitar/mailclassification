@@ -5,6 +5,7 @@ Plugin de classificação manual de e-mails e visualização protegida da pasta 
 ## Funcionalidades
 
 - Menu **Classificar** para mover mensagens selecionadas para Indesejados, Spam ou Phishing.
+- Integração com MailFolderAccess: apagar nessas caixas envia as mensagens para a Hide correspondente; o menu Classificar fica indisponível enquanto uma Hide está aberta.
 - Ícones próprios e agrupamento dessas pastas na barra lateral e no seletor nativo de pastas.
 - Leitura protegida de mensagens na pasta Phishing: sanitização HTML, bloqueio visual de links e imagens e exibição de destinos suspeitos.
 - Confirmação antes de movimentar mensagens para fora da pasta Phishing ou de listagens mistas.
