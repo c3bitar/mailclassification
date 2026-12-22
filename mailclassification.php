@@ -67,6 +67,7 @@ class mailclassification extends rcube_plugin
 
     public function init()
     {
+        $this->add_hook('mailclassification_external_check', [$this, 'external_check']);
         $this->add_texts('localization/', true);
         $this->include_script('classification.js');
         $this->include_stylesheet('classification.css');
@@ -91,5 +92,18 @@ class mailclassification extends rcube_plugin
             'title' => 'mailclassification.classify',
             'innerclass' => 'inner',
         ], 'toolbar');
+    }
+
+    public function external_check($args)
+    {
+        require_once __DIR__ . '/external_verifier.php';
+        $rc = rcmail::get_instance();
+        $args['verdicts'] = MailClassificationExternalVerifier::scan(
+            $rc->get_storage(),
+            $args['folder'],
+            $args['uids'],
+            (string) $rc->config->get('mailclassification_rspamd_endpoint', '')
+        );
+        return $args;
     }
 }

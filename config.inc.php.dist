@@ -3,3 +3,7 @@
 // null uses the environment, then the legacy plugin-relative cache path.
 $config['mailclassification_threat_cache'] = null;
 // Use an absolute path outside the webroot, or '' to disable intelligence.
+
+// Private Rspamd /checkv2 URL used by the MailFolderAccess deletion checks.
+// A missing endpoint leaves messages pending in their original folder.
+$config['mailclassification_rspamd_endpoint'] = '';

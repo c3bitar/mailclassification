@@ -29,6 +29,18 @@ O serviço revê as pastas Spam e Phishing a cada 15 minutos. Seu código-fonte 
 
 O processo pode mover mensagens entre Spam, Phishing e Indesejados conforme o resultado da nova análise. Ele não apaga mensagens nem executa a limpeza das pastas Hide. Mensagens classificadas manualmente em Phishing alimentam o mecanismo interno por meio do IMAPSieve do Dovecot.
 
+## Verificação na exclusão
+
+Quando o MailFolderAccess solicita uma exclusão manual ou por idade, o hook `mailclassification_external_check` consulta o Rspamd novamente para cada mensagem de Lixeira, Spam e Indesejados. Essa consulta é independente da revisão de 15 minutos. O plugin lê a mensagem completa via IMAP sem marcar como lida. O servidor deve ter PHP cURL e acesso ao serviço interno configurado no Roundcube.
+
+```php
+$config['mailclassification_rspamd_endpoint'] = 'http://mail-rspamd-lab:11333/checkv2';
+```
+
+Use somente o endereço do verificador interno autorizado a receber as mensagens. A lista de sinais aceitos está em [external_verifier.php](external_verifier.php). O resultado de phishing externo tem prioridade sobre spam. O símbolo composto `LOCAL_PHISHING_CONFIRMED` pressupõe a regra local que exige indicação de OpenPhish, PhishTank ou Spamhaus DBL para phishing. A pontuação total, o resultado genérico `reject`, os cabeçalhos da mensagem e o aprendizado local isolado não autorizam mudança de destino.
+
+O MailFolderAccess decide a pasta de destino. Se faltar o verificador, a consulta falhar ou a análise for incompleta, a mensagem permanece pendente na origem. O limite de entrada do verificador é 64 MiB por mensagem.
+
 ## Instalação
 
 Identifique o diretório de instalação do Roundcube (o caminho abaixo é um exemplo):
