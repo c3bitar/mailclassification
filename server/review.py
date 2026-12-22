@@ -2,8 +2,8 @@
 
 import http.client,json,os,sys,subprocess,pathlib,collections,time,sqlite3,hashlib,re,runpy
 
-# This file is mounted from the MailClassification plugin. The shared model
-# and classifier helpers remain in Dovecot's learning directory.
+# Autodeploy publishes this file to Dovecot. Shared model and classifier
+# helpers remain in Dovecot's learning directory.
 sys.path.insert(0, "/etc/dovecot/learning")
 
 import phishing as ph
