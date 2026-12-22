@@ -25,7 +25,7 @@ A compatibilidade com versões e temas específicos do Roundcube deve ser valida
 
 ## Reclassificação automática
 
-O serviço revê as pastas Spam e Phishing a cada 15 minutos. Seu código é `server/review.py`, mantido neste repositório e montado somente para leitura no container Dovecot em `/opt/mailclassification/review.py`. O serviço systemd `mail-docker-review` executa esse arquivo dentro do Dovecot; os helpers de aprendizado compartilhados continuam em `/etc/dovecot/learning`.
+O serviço revê as pastas Spam e Phishing a cada 15 minutos. Seu código-fonte é `server/review.py`, mantido neste repositório e distribuído pelo autodeploy para `/etc/dovecot/learning/review.py`, o caminho executado pelo serviço systemd `mail-docker-review`. O script roda dentro do Dovecot; os helpers de aprendizado compartilhados continuam em `/etc/dovecot/learning`.
 
 O processo pode mover mensagens entre Spam, Phishing e Indesejados conforme o resultado da nova análise. Ele não apaga mensagens nem executa a limpeza das pastas Hide. Mensagens classificadas manualmente em Phishing alimentam o mecanismo interno por meio do IMAPSieve do Dovecot.
 
