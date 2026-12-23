@@ -2,6 +2,10 @@
 
 Plugin de classificação manual, reclassificação automática periódica e visualização protegida da pasta de phishing. Distribuído sob licença MIT.
 
+## Observação de phishing
+
+O [modelo interno de detecção de phishing](MODELO-ANTIPHISHING.md) avalia identidade, autenticação, campanhas semelhantes, imagens, documentos e sinais externos. A cada 15 minutos, o observador registra sugestões sem mover mensagens. A instalação e os testes ficam documentados no mesmo guia.
+
 ## Funcionalidades
 
 - Menu **Classificar** para mover mensagens selecionadas para Lixo Eletrônico, Spam ou Phishing.

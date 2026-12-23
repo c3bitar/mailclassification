@@ -1,0 +1,10 @@
+# Pistas para investigação. Não concedem confiança ou entrega automática.
+[brands]
+itau = ["itau.com.br", "itau.com"]
+"banco do brasil" = ["bb.com.br"]
+santander = ["santander.com.br"]
+bradesco = ["bradesco.com.br", "bradesco.com"]
+"caixa economica" = ["caixa.gov.br"]
+nubank = ["nubank.com.br"]
+"receita federal" = ["gov.br", "fazenda.gov.br"]
+"gov.br" = ["gov.br"]

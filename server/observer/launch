@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=/opt/mail-docker/mailclassification-observer
+app=$(readlink -e "$base/current")
+image=$(cat "$app/IMAGE")
+learning=/opt/mail-docker/production-core/learning
+auth=/opt/mail-docker/production-webmail/plugins/mailsecurity/crypto
+exec 9>"$base/job.lock"
+flock -n 9 || { echo "Observer already running" >&2; exit 75; }
+dir=$(mktemp -d /run/mailclassification.XXXXXXXX)
+media="mc-media-$$"
+job="mc-observer-$$"
+cleanup() {
+    docker rm -f "$media" "$job" >/dev/null 2>&1 || true
+    rm -rf -- "$dir"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+install -d -m 0700 -o 5000 -g 5000 "$dir/media" "$dir/input"
+if (( $# )); then
+    python3 -B "$app/select_case.py" "$@" >"$dir/input/request"
+    chown 5000:5000 "$dir/input/request"
+fi
+safe=(--rm --read-only --network none --user 5000:5000 --cap-drop ALL
+    --security-opt no-new-privileges --pids-limit 48 --cpus 0.85
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=96m,mode=1777 -v "$app:/app:ro")
+docker run -d --name "$media" "${safe[@]}" --memory=480m \
+    -v "$dir/media:/run/media:rw" "$image" /app/media.py >/dev/null
+for _ in {1..60}; do
+    if [[ -S "$dir/media/scan.sock" ]]; then break; fi
+    sleep 0.2
+done
+test -S "$dir/media/scan.sock"
+docker run --name "$job" "${safe[@]}" --memory=900m \
+    -v "$dir/media:/run/media:ro" -v "$dir/input:/input:ro" \
+    -v "$base/data:/data:rw" \
+    --mount type=volume,src=mail-production-maildata,dst=/mail,readonly \
+    --mount type=bind,src="$learning/models/movement",dst=/models,readonly \
+    --mount type=bind,src="$learning/scripts/phishing.py",dst=/legacy/phishing.py,readonly \
+    --mount type=bind,src="$auth/message_verify.php",dst=/auth/message_verify.php,readonly \
+    --mount type=bind,src="$auth/security-p384.pem",dst=/auth/security-p384.pem,readonly \
+    "$image" /app/observer.py

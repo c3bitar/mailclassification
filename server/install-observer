@@ -1,0 +1,42 @@
+#!/bin/bash
+# Run on the mail server from a verified mailclassification archive.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+base=/opt/mail-docker/mailclassification-observer
+rev=${1:?Git commit required}
+[[ "$rev" =~ ^[0-9a-f]{40}$ ]] || exit 64
+install -d -m 0700 "$base" "$base/releases"
+install -d -m 0700 -o 5000 -g 5000 "$base/data"
+exec 9>"$base/install.lock"
+flock -n 9
+awk '$2 ~ /^server\/observer\// { print }' SHA384SUMS | sha384sum -c -
+image=mail-local/mailclassification-runtime:v1
+docker build --target runtime -t "$image" - <server/observer/Dockerfile
+release=$(mktemp -d "$base/releases/$rev.XXXXXXXX")
+chmod 0755 "$release"
+while read -r hash file; do
+    [[ "$file" =~ ^server/observer/[a-zA-Z0-9._-]+$ ]] || continue
+    install -m 0644 "$file" "$release/"
+done < SHA384SUMS
+echo "$rev" >"$release/REVISION"
+docker image inspect "$image" --format '{{.Id}}' >"$release/IMAGE"
+chmod 0644 "$release/REVISION" "$release/IMAGE"
+bash -n "$release/launch"
+docker volume inspect mail-production-maildata >/dev/null
+docker run --rm --network none --read-only --tmpfs /tmp:size=32m,mode=1777 \
+    -v "$release:/app:ro" "$image" -c 'import observer, model, media, features, PIL, sqlite3'
+# Install only the root-owned service files here. The app can only write its own database.
+exec 8>"$base/job.lock"
+flock -w 650 8
+if [[ -L "$base/current" ]]; then ln -sfn "$(readlink -e "$base/current")" "$base/previous"; fi
+ln -s "$release" "$release.link"
+mv -Tf "$release.link" "$base/current"
+for unit in mailclassification-observe.service mailclassification-observe.timer; do
+    install -m 0644 "$release/$unit" "/etc/systemd/system/$unit"
+done
+systemctl daemon-reload
+flock -u 8
+systemctl enable --now mailclassification-observe.timer
+systemctl start mailclassification-observe.service
+systemctl is-active mailclassification-observe.timer

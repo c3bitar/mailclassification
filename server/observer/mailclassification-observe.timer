@@ -1,0 +1,10 @@
+[Unit]
+Description=Evaluate MailClassification observations every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:03,18,33,48:00
+AccuracySec=10s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
