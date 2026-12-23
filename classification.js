@@ -58,6 +58,34 @@
             : [];
     }
 
+    function phishing(folder) {
+        return String(folder || '').toLowerCase() ===
+            String(rcmail.env.mailclassification_phishing_folder || 'Phishing').toLowerCase();
+    }
+
+    function protectedSelection(uids) {
+        return phishing(rcmail.env.mailbox) || Array.from(uids || selected()).some(function (uid) {
+            var match = /^\d+-(.+)$/.exec(String(uid));
+            return match && phishing(match[1]);
+        });
+    }
+
+    function guardTransfers() {
+        ['move_messages', 'copy_messages'].forEach(function (name) {
+            var original = rcmail[name];
+            if (typeof original !== 'function') return;
+            rcmail[name] = function (target, event, uids) {
+                var destination = typeof target === 'string' ? target : target && target.id;
+                var deleting = name === 'move_messages' && destination && destination === this.env.trash_mailbox;
+                if (phishing(destination) || (!deleting && protectedSelection((target && target.uids) || uids))) {
+                    this.display_message(this.get_label('automatic', 'mailclassification'), 'warning');
+                    return false;
+                }
+                return original.apply(this, arguments);
+            };
+        });
+    }
+
     function moveTo(folder) {
         var uids = selected();
 
@@ -77,7 +105,7 @@
     }
 
     function openMenu() {
-        if (inHideFolder()) return;
+        if (inHideFolder() || protectedSelection()) return;
 
         if (menu) {
             closeMenu();
@@ -98,8 +126,7 @@
 
         var options = [
             [rcmail.get_label('unwanted', 'mailclassification'), unwantedFolder(), 'unwanted'],
-            ['Spam', rcmail.env.junk_mailbox || 'Spam', 'spam'],
-            ['Phishing', 'Phishing', 'phishing']
+            ['Spam', rcmail.env.junk_mailbox || 'Spam', 'spam']
         ];
 
         options.forEach(function (item) {
@@ -160,10 +187,12 @@
     }
 
     function updateSelection() {
-        rcmail.enable_command(
-            'plugin.classification_menu',
-            selected().length > 0 && !inHideFolder()
-        );
+        var locked = protectedSelection();
+        rcmail.enable_command('plugin.classification_menu', selected().length > 0 && !inHideFolder() && !locked);
+        if (locked) {
+            closeMenu();
+            rcmail.enable_command('plugin.markasjunk.junk', 'plugin.markasjunk.not_junk', false);
+        }
     }
 
     rcmail.addEventListener('init', function () {
@@ -186,6 +215,8 @@
             );
         }
 
+        guardTransfers();
+        updateSelection();
         updateFolderIcons();
         updateFolderTitle();
 
@@ -295,78 +326,6 @@
 })();
 
 
-/* Protecao contra retirada acidental de phishing. */
-(function () {
-    'use strict';
-
-    if (!window.rcmail) return;
-
-    function installWarning() {
-        if (rcmail._phishing_warning_installed) return;
-
-        var original = rcmail.move_messages;
-
-        if (typeof original !== 'function') return;
-
-        rcmail.move_messages = function (mbox, event, uids) {
-            var source = String(
-                this.env.mailbox || ''
-            ).toLowerCase();
-
-            var destination = String(
-                typeof mbox === 'string'
-                    ? mbox
-                    : (mbox && mbox.id) || ''
-            ).toLowerCase();
-
-            var hideMap = this.env.mailfolderaccess_hide_map || {};
-            var destinationIsHide = Object.keys(hideMap).some(function (parent) {
-                return String(hideMap[parent]).toLowerCase() === destination;
-            });
-
-            if (destinationIsHide) {
-                return original.apply(this, arguments);
-            }
-
-            var protectedSource =
-                source === 'phishing' ||
-                source.endsWith('/phishing') ||
-                source.endsWith('.phishing');
-
-            var mixedListing =
-                typeof this.is_multifolder_listing === 'function' &&
-                this.is_multifolder_listing();
-
-            if ((protectedSource || mixedListing) &&
-                destination !== source) {
-
-                var warning = protectedSource
-                    ? 'ATENÇÃO: POSSÍVEL GOLPE!\n\n' +
-                      'Esta mensagem está na pasta Phishing.\n\n'
-                    : 'ATENÇÃO: MOVIMENTAÇÃO DE MENSAGENS\n\n' +
-                      'A seleção pode conter mensagens de Phishing.\n\n';
-
-                warning +=
-                    'Links e anexos podem roubar suas senhas, ' +
-                    'dados bancários e informações pessoais.\n\n' +
-                    'Deseja realmente continuar?';
-
-                if (!window.confirm(warning)) {
-                    return false;
-                }
-            }
-
-            return original.apply(this, arguments);
-        };
-
-        rcmail._phishing_warning_installed = true;
-    }
-
-    rcmail.addEventListener('init', installWarning);
-})();
-
-
-
 /* BEGIN painelglobal-folder-menu-v1 */
 (function () {
     'use strict';
@@ -394,7 +353,7 @@
         }
         var unwantedId = String(env.mailclassification_unwanted_folder || 'Indesejados').toLowerCase();
         var unwanted = groups.find(function (g) { return exact(g, unwantedId); });
-        var phishing = groups.find(function (g) { return exact(g, 'phishing'); });
+        var phishing = groups.find(function (g) { return exact(g, String(env.mailclassification_phishing_folder || 'Phishing').toLowerCase()); });
         var spam = groups.find(function (g) {
             return !g.box.virtual && env.junk_mailbox &&
                 (g.id === env.junk_mailbox || g.box.id === env.junk_mailbox);
@@ -439,7 +398,10 @@
         icon(phishing, 'pg-selector-phishing');
 
         var ordered = [];
-        groups.forEach(function (g) { ordered = ordered.concat(g.items); });
+        groups.forEach(function (g) {
+            // Keep children (including authorized Hide folders) and the sidebar intact.
+            ordered = ordered.concat(g === phishing ? g.items.slice(1) : g.items);
+        });
         return {
             list: ordered,
             boxes: decorated,

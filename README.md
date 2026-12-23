@@ -8,13 +8,13 @@ O [modelo interno de detecção de phishing](MODELO-ANTIPHISHING.md) avalia iden
 
 ## Funcionalidades
 
-- Menu **Classificar** para mover mensagens selecionadas para Lixo Eletrônico, Spam ou Phishing.
+- Menu **Classificar** para mover mensagens selecionadas para Lixo Eletrônico ou Spam. A classificação de phishing cabe ao sistema.
 - **Lixo Eletrônico** é o nome exibido no Roundcube para a pasta IMAP `Indesejados`. O ícone é um envelope laranja com alerta. A barra lateral, o seletor de pastas e o menu usam o mesmo destino. O identificador interno e sua subpasta `Indesejados.Hide` continuam disponíveis para os filtros e o treinamento.
 - Reclassificação automática, a cada 15 minutos, das mensagens que já estão em Spam e Phishing, usando o classificador interno no Dovecot.
 - Integração com MailFolderAccess: apagar nessas caixas envia as mensagens para a Hide correspondente; o menu Classificar fica indisponível enquanto uma Hide está aberta.
 - Ícones próprios e agrupamento dessas pastas na barra lateral e no seletor nativo de pastas.
 - Leitura protegida de mensagens na pasta Phishing: sanitização HTML, bloqueio visual de links e imagens e exibição de destinos suspeitos.
-- Confirmação antes de movimentar mensagens para fora da pasta Phishing ou de listagens mistas.
+- Bloqueio de classificação manual, importação, cópia e movimentação de ou para Phishing no webmail, inclusive em listagens mistas. A exclusão moderada e a recuperação administrativa continuam no MailFolderAccess.
 - Integração opcional com um serviço local de inteligência de ameaças (cache RDAP/RIPEstat e investigação via socket Unix).
 
 O reclassificador não faz a classificação inicial de mensagens novas e não envia denúncias a blocklists. O recebimento continua sob responsabilidade do antispam, antivirus e controles de anexos do MTA. Os indicadores SPF, DKIM e DMARC continuam no [MailSecurity](https://github.com/c3bitar/mailsecurity).
@@ -32,7 +32,7 @@ A compatibilidade com versões e temas específicos do Roundcube deve ser valida
 
 O serviço revê as pastas Spam e Phishing a cada 15 minutos. Seu código-fonte é `server/review.py`, mantido neste repositório e distribuído pelo autodeploy para `/etc/dovecot/learning/review.py`, o caminho executado pelo serviço systemd `mail-docker-review`. O script roda dentro do Dovecot; os helpers de aprendizado compartilhados continuam em `/etc/dovecot/learning`.
 
-O processo pode mover mensagens entre Spam, Phishing e Indesejados conforme o resultado da nova análise. Ele não apaga mensagens nem executa a limpeza das pastas Hide. Mensagens classificadas manualmente em Phishing alimentam o mecanismo interno por meio do IMAPSieve do Dovecot.
+O processo pode mover mensagens entre Spam, Phishing e Indesejados conforme o resultado da nova análise. Ele não apaga mensagens nem executa a limpeza das pastas Hide. Movimentos do usuário e a simples presença na pasta Phishing não ensinam phishing nem corrigem o modelo global. A revisão administrativa explícita e os sinais verificados continuam disponíveis.
 
 ## Verificação na exclusão
 

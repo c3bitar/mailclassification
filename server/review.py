@@ -50,11 +50,8 @@ def evaluate(raw,result,folder,manual):
                     with sqlite3.connect(ph.DB) as db:
                         if db.execute("select 1 from model where k=? and label='confirmed' and expires>?",(key,time.time())).fetchone():
                             return 'local'
-                    ph.classify(raw,'correct')
                 return 'clean'
-    if (folder=='Phishing' and ph.reportable(raw) and
-        (manual or symbols & {'FUZZY_DENIED','PYZOR','DBL_SPAM','R_DKIM_REJECT','R_SPF_FAIL'})):
-        ph.classify(raw,'reported')
+    # Location and manual moves must never train the shared phishing model.
     if ph.classify(raw):
         return 'local'
     if action in ('add header','rewrite subject','reject','discard'):
