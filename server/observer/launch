@@ -18,7 +18,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 install -d -m 0700 -o 5000 -g 5000 "$dir/media" "$dir/input"
-if (( $# )); then
+args=()
+mode=observe
+if [[ $# == 1 && ( $1 == apply || $1 == plan ) ]]; then
+    mode=$1
+    args=(schedule)
+elif (( $# )); then
     python3 -B "$app/select_case.py" "$@" >"$dir/input/request"
     chown 5000:5000 "$dir/input/request"
 fi
@@ -32,6 +37,7 @@ for _ in {1..60}; do
     sleep 0.2
 done
 test -S "$dir/media/scan.sock"
+run_model() {
 docker run --name "$job" "${safe[@]}" --memory=900m \
     -v "$dir/media:/run/media:ro" -v "$dir/input:/input:ro" \
     -v "$base/data:/data:rw" \
@@ -40,4 +46,17 @@ docker run --name "$job" "${safe[@]}" --memory=900m \
     --mount type=bind,src="$learning/scripts/phishing.py",dst=/legacy/phishing.py,readonly \
     --mount type=bind,src="$auth/message_verify.php",dst=/auth/message_verify.php,readonly \
     --mount type=bind,src="$auth/security-p384.pem",dst=/auth/security-p384.pem,readonly \
-    "$image" /app/observer.py
+    "$image" /app/observer.py "${args[@]}"
+}
+if [[ "$mode" == observe ]]; then
+    run_model
+else
+    # Finish both producers before allowing any mail operation.
+    run_model >"$dir/decisions"
+    docker exec mail-panel-production-stage python -c 'import management as m
+c=m.connect().cursor()
+c.execute("select m.localpart,m.domain from mailboxes m join domains d on d.name=m.domain where m.active=1 and d.active=1 and m.forward_only=0")
+for user,domain in c.fetchall(): print(user+"@"+domain)' >"$dir/accounts"
+    cat "$dir/decisions" "$dir/accounts" | docker exec -i mail-dovecot-production-stage \
+        python3 -B /etc/dovecot/learning/review.py "hybrid-$mode"
+fi

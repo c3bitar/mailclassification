@@ -136,6 +136,7 @@ def collect(db, legacy, reviews, target, now):
                 db.execute("INSERT OR REPLACE INTO scans VALUES (?,?,?)", (k, now,
                            json.dumps(dict(is_skipped=False, symbols=symbols))))
             item = parse(data, k, who, folder, int(info.st_mtime), auth, symbols)
+            item.storage_hash = hash_id(path.name.split(":2,")[0])
             if not auth:
                 item.issues.add("no_signed_auth")
             if not symbols:
@@ -165,7 +166,23 @@ def collect(db, legacy, reviews, target, now):
     return rows, counters, held
 
 
-def run(db, legacy, reviews, target):
+def proposal(item, result, held):
+    # Transient, one cycle only. Never replay observations from the database.
+    if (item.folder not in ("INBOX", "Spam", "Indesejados") or item.label
+            or item.key in held or not item.storage_hash
+            or result["score"] < (60 if "no_recent_scan" in item.issues else 80)):
+        return None
+    # If the fresh scanner loses a signal, its points no longer count.
+    scanner = {"pyzor", "fuzzy_denied", "rspamd_local_phishing"}
+    base = sum(v for k, v in result["reasons"].items() if k not in scanner)
+    return dict(account=item.account, folder=item.folder, digest=item.key,
+                storage=item.storage_hash, score=result["score"], base=base)
+
+
+def run(db, legacy, reviews, target, schedule=False):
+    if schedule and target:
+        raise ValueError("scheduled run cannot have a target")
+    proposals = []
     now = int(time.time())
     initialize(db)
     if target.get("reserve"):
@@ -197,6 +214,10 @@ def run(db, legacy, reviews, target):
         if not chosen and (x.label or x.folder.endswith(".Hide")):
             continue
         result = classifier.assess(x, history(db, x))
+        if schedule:
+            candidate = proposal(x, result, held)
+            if candidate:
+                proposals.append(candidate)
         if x.folder == "INBOX" and x.aligned and x.group not in held_groups:
             # Authentication is useful as a control, not a manual verdict.
             reference[result["level"]] += 1
@@ -217,8 +238,11 @@ def run(db, legacy, reviews, target):
     metrics.update(levels=dict(totals), authenticated_controls=dict(reference), issues=dict(issues), elapsed=int(time.time()) - now)
     db.execute("UPDATE runs SET metrics=? WHERE id=?", (json.dumps(metrics), run_id))
     db.commit()
-    print(json.dumps(dict(mode="observation", version=version, run=run_id,
-                          metrics=metrics, selected=selected), sort_keys=True))
+    if schedule:
+        print(json.dumps(dict(at=now, run=run_id, proposals=proposals), separators=(",", ":")))
+    print(json.dumps(dict(mode="scheduled" if schedule else "observation", version=version,
+                          run=run_id, metrics=metrics, selected=selected), sort_keys=True),
+          file=sys.stderr if schedule else sys.stdout)
 
 
 if __name__ == "__main__":
@@ -231,4 +255,4 @@ if __name__ == "__main__":
         closing(sqlite3.connect("file:/models/phishing.sqlite3?mode=ro", uri=True)) as legacy,
         closing(sqlite3.connect("file:/models/review.sqlite3?mode=ro", uri=True)) as reviews
     ):
-        run(db, legacy, reviews, target)
+        run(db, legacy, reviews, target, schedule=sys.argv[1:] == ["schedule"])

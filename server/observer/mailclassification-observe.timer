@@ -1,5 +1,5 @@
 [Unit]
-Description=Evaluate MailClassification observations every 15 minutes
+Description=Apply MailClassification high-risk decisions every 15 minutes
 
 [Timer]
 OnCalendar=*-*-* *:03,18,33,48:00

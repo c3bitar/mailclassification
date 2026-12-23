@@ -35,6 +35,21 @@ class Signals(unittest.TestCase):
         self.assertFalse(r["external_phishing"])
         self.assertTrue(r["observation_only"])
 
+    def test_scheduled_candidates(self):
+        x = Sample("d", "user", "Spam", 1, storage_hash="source")
+        for folder in ("Spam.Hide", "Phishing.Hide", "Trash", "Trash.Hide", "Phishing"):
+            x.folder = folder
+            self.assertIsNone(observer.proposal(x, {"score": 100}, set()))
+        x.folder = "INBOX"
+        result = dict(score=95, reasons={"pyzor": 10, "fuzzy_denied": 10, "other": 75})
+        self.assertEqual(observer.proposal(x, result, set())["base"], 75)
+        self.assertIsNone(observer.proposal(x, result, {"d"}))
+        self.assertIsNone(observer.proposal(x, dict(result, score=79), set()))
+        x.issues.add("no_recent_scan")
+        self.assertEqual(observer.proposal(x, dict(result, score=75), set())["base"], 75)
+        x.label = "legitimate"
+        self.assertIsNone(observer.proposal(x, result, set()))
+
     def test_signed_or_missing(self):
         data = case("Itaú <a@b.itau.com.br>", "contact@itau.com.br")
         self.assertFalse(signed_auth(data, "a@example.org"))

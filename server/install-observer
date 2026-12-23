@@ -11,6 +11,13 @@ install -d -m 0700 -o 5000 -g 5000 "$base/data"
 exec 9>"$base/install.lock"
 flock -n 9
 awk '$2 ~ /^server\/observer\// { print }' SHA384SUMS | sha384sum -c -
+# Do not enable automatic decisions with an older Dovecot receiver or
+# with a registrar that still learns phishing labels from mailbox changes.
+for file in review.py movement-register.py; do
+    expected=$(awk -v file="server/$file" '$2 == file {print $1}' SHA384SUMS)
+    actual=$(docker exec mail-dovecot-production-stage sha384sum "/etc/dovecot/learning/$file")
+    [[ "$expected" == "${actual%% *}" ]] || { echo "Deploy $file first" >&2; exit 1; }
+done
 image=mail-local/mailclassification-runtime:v1
 docker build --target runtime -t "$image" - <server/observer/Dockerfile
 release=$(mktemp -d "$base/releases/$rev.XXXXXXXX")

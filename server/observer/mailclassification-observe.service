@@ -1,10 +1,10 @@
 [Unit]
-Description=MailClassification observation of phishing signals (read only)
-After=docker.service
+Description=MailClassification high-risk phishing review
+After=docker.service mail-docker-review.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash /opt/mail-docker/mailclassification-observer/current/launch
+ExecStart=/bin/bash /opt/mail-docker/mailclassification-observer/current/launch apply
 TimeoutStartSec=11min
 UMask=0077

@@ -1,4 +1,7 @@
-"""Scheduled reclassification of messages already in Spam or Phishing."""
+"""Dovecot review and high-risk promotion of visible mail."""
+
+import fcntl
+from contextlib import closing
 
 import http.client,json,os,sys,subprocess,pathlib,collections,time,sqlite3,hashlib,re,runpy
 
@@ -60,15 +63,155 @@ def evaluate(raw,result,folder,manual):
         return 'spam'
     return 'uncertain'
 
+
+def identity(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def hybrid_check(raw, candidate):
+    if hashlib.sha384(raw.replace(b'\r\n', b'\n')).hexdigest() != candidate['digest']:
+        return 'changed'
+    key, _ = ph.features(raw)
+    if key:
+        with closing(sqlite3.connect('file:'+str(ph.DB)+'?mode=ro', uri=True)) as db:
+            if db.execute("SELECT 1 FROM model WHERE k=? AND label='correct' AND expires>?",
+                          (key, time.time())).fetchone():
+                return 'corrected'
+    fresh = scan(raw)
+    symbols = set(fresh.get('symbols') or ())
+    if (not symbols or fresh.get('is_skipped') is not False or fresh.get('error')
+            or any(s.startswith(('CLAM_VIRUS', 'CLAMAV_VIRUS')) for s in symbols)):
+        return 'incomplete'
+    score = (candidate['base'] + 10 * ('PYZOR' in symbols)
+             + 10 * ('FUZZY_DENIED' in symbols) + 20 * bool(symbols & ph.LOCAL))
+    if symbols & ph.EXTERNAL:
+        score = 100
+    if score < 80:
+        return 'below_threshold'
+    if not clean_av(raw):
+        return 'av_hold'
+    return 'high_' + str(min(score, 100))
+
+
+def validate_batch(batch):
+    if (type(batch['at']) is not int or not -30 <= time.time() - batch['at'] <= 660
+            or type(batch['run']) is not int or batch['run'] < 1):
+        raise ValueError('expired or invalid batch')
+    for c in batch['proposals']:
+        if (c['folder'] not in ('INBOX', 'Spam', 'Indesejados')
+                or type(c['score']) is not int or not 60 <= c['score'] <= 100
+                or type(c['base']) is not int or not -10 <= c['base'] <= 220
+                or min(100, c['base']) > c['score']
+                or not re.fullmatch('[a-f0-9]{64}', c['account'])
+                or not re.fullmatch('[a-f0-9]{64}', c['storage'])
+                or not re.fullmatch('[a-f0-9]{96}', c['digest'])):
+            raise ValueError('invalid proposal')
+
+
+def record_move(account, candidate, score, run):
+    # The ordinary IMAPSieve handler is not run by doveadm. Record provenance
+    # separately from human feedback, without modifying any training labels.
+    now = int(time.time())
+    k, source = candidate['digest'], candidate['folder']
+    reason = f'hybrid_phishing:run={run}:score={score}'
+    with closing(sqlite3.connect(BASE/'movement.sqlite3', timeout=10)) as db, db:
+        db.execute("""INSERT INTO movement_history
+            (account,message_digest,actor,source_folder,destination_folder,reason,created_at)
+            VALUES (?,?,'system',?,'Phishing',?,?)""", (account,k,source,reason,now))
+        db.execute("""INSERT INTO message_policy
+            (account,message_digest,manual_lock,last_actor,last_folder,evidence_digest,updated_at)
+            VALUES (?,?,0,'system','Phishing',?,?)
+            ON CONFLICT(account,message_digest) DO UPDATE SET
+            last_actor='system',last_folder='Phishing',evidence_digest=excluded.evidence_digest,
+            updated_at=excluded.updated_at WHERE message_policy.updated_at<=excluded.updated_at""",
+            (account,k,identity(reason),now))
+
+
+def fetch(account, folder, uid=None):
+    params = ['all'] if uid is None else ['uid', uid]
+    return json.loads(subprocess.check_output([
+        'doveadm','-f','json','fetch','-u',account,'uid mailbox-guid storageid flags',
+        'mailbox',folder,*params],timeout=30))
+
+
+def as_vmail(mode, data):
+    proc = subprocess.run(['/usr/bin/python3','-B',__file__,mode], user=5000, group=5000,
+                          extra_groups=[],input=json.dumps(data).encode(),
+                          stdout=subprocess.PIPE,check=True)
+    return proc.stdout
+
+
+def apply_batch(batch, accounts, apply):
+    validate_batch(batch)
+    if not accounts or any(not re.fullmatch(r'[\w.+-]+@[\w.-]+', a)
+                           or any(x in ('.','..') for x in a.split('@')) for a in accounts):
+        raise ValueError('invalid mailbox list')
+    active = {identity(a.lower()): a for a in accounts}
+    counts = collections.Counter(proposals=len(batch['proposals']))
+    sources = {}
+    jobs = []
+    for c in batch['proposals']:
+        account, folder = active.get(c['account']), c['folder']
+        if not account:
+            counts['inactive'] += 1
+            continue
+        if (account,folder) not in sources:
+            sources[account,folder] = {identity(row['storageid']):row for row in fetch(account,folder)}
+        item = sources[account,folder].pop(c['storage'],None)
+        if not item or r'\Deleted' in item['flags'].split():
+            counts['unavailable'] += 1
+            continue
+        jobs.append((account,folder,item,c))
+    if jobs:
+        checks = json.loads(as_vmail('hybrid-check', [
+            (a,f,m['storageid'],c) for a,f,m,c in jobs]))
+        for (a,f,m,c),result in zip(jobs,checks,strict=True):
+            if not result.startswith('high_'):
+                counts[result] += 1
+                continue
+            if not apply:
+                counts['planned'] += 1
+                continue
+            if time.time()-batch['at'] > 660 or fetch(a,f,m['uid']) != [m]:
+                counts['changed'] += 1
+                continue
+            before = {x['uid'] for x in fetch(a,'Phishing')}
+            subprocess.run(['doveadm','move','-u',a,'Phishing','mailbox',f,
+                            'mailbox-guid',m['mailbox-guid'],'uid',m['uid'],'not','deleted'],
+                           check=True,timeout=40)
+            if fetch(a,f,m['uid']):
+                counts['changed'] += 1
+                continue
+            added = [x for x in fetch(a,'Phishing') if x['uid'] not in before]
+            verified = json.loads(as_vmail('hybrid-check', [
+                (a,'Phishing',x['storageid'],{'verify':c['digest']}) for x in added]))
+            if 'verified' not in verified:
+                raise RuntimeError('destination verification failed')
+            as_vmail('hybrid-record',[a,c,int(result[5:]),batch['run']])
+            counts['moved_'+f] += 1
+    print(json.dumps(dict(hybrid='apply' if apply else 'plan',run=batch['run'],counts=counts)))
+    if any(k.startswith('error-') for k in counts):
+        raise RuntimeError('verification failed')
+
+
 def inspect(item):
-    account,folder,storage=item
+    account,folder,storage,*extra=item
     local,domain=account.split('@')
-    root=pathlib.Path('/var/mail/vhosts')/domain/local/'Maildir'/('.'+folder)
+    root=pathlib.Path('/var/mail/vhosts')/domain/local/'Maildir'
+    if folder != 'INBOX':
+        root = root/('.'+folder)
     for sub in ('cur','new'):
         for path in (root/sub).glob('*'):
             if path.name.split(':')[0]!=storage: continue
-            with path.open('rb') as f: raw=f.read(ph.LIMIT+1)
-            if len(raw)>ph.LIMIT: return 'large'
+            if path.is_symlink() or not path.is_file(): continue
+            limit = 16*1024*1024 if extra else ph.LIMIT
+            with path.open('rb') as f: raw=f.read(limit+1)
+            if len(raw)>limit: return 'large'
+            if extra and 'verify' in extra[0]:
+                actual = hashlib.sha384(raw.replace(b'\r\n', b'\n')).hexdigest()
+                return 'verified' if actual == extra[0]['verify'] else 'unrelated'
+            if extra:
+                return hybrid_check(raw, extra[0])
             digest=hashlib.sha384(raw.replace(b'\r\n',b'\n')).hexdigest()
             with sqlite3.connect(BASE/'review.sqlite3',timeout=5) as db:
                 row=db.execute('select result from scans where id=? and t>?',(digest,time.time()-21600)).fetchone()
@@ -78,7 +221,10 @@ def inspect(item):
                     result=dict(action=d['action'],symbols=list(d['symbols']),score=d['score'],is_skipped=d.get('is_skipped'))
                     db.execute('insert or replace into scans values(?,?,?)',(digest,time.time(),json.dumps(result)))
             with sqlite3.connect(BASE/'movement.sqlite3') as db:
-                manual=db.execute('select 1 from message_policy where account=? and message_digest=? and last_folder=? and manual_lock=1',(account,digest,folder)).fetchone()
+                policy=db.execute('select manual_lock,last_actor from message_policy where account=? and message_digest=? and last_folder=?',(account,digest,folder)).fetchone()
+                if folder=='Phishing' and policy and policy[1]=='system':
+                    return 'hybrid'
+                manual=policy and policy[0]
             return evaluate(raw,result,folder,manual)
     return 'gone'
 
@@ -121,5 +267,21 @@ def review(accounts,apply):
     if any('_error-' in k for k in counts): sys.exit(1)
 
 if __name__=='__main__':
-    if sys.argv[1]=='worker': worker()
-    else: review(sys.stdin.read().splitlines(),sys.argv[1]=='apply')
+    mode = sys.argv[1]
+    if mode == 'worker':
+        worker()
+    elif mode == 'hybrid-check':
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            print(json.dumps(list(pool.map(safe, json.load(sys.stdin)))))
+    elif mode == 'hybrid-record':
+        record_move(*json.load(sys.stdin))
+    else:
+        with open('/run/mailclassification-review.lock', 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if mode in ('hybrid-apply','hybrid-plan'):
+                batch = json.loads(sys.stdin.readline(8*1024*1024))
+                apply_batch(batch,sys.stdin.read().splitlines(),mode=='hybrid-apply')
+            elif mode in ('apply','plan','dry-run','check'):
+                review(sys.stdin.read().splitlines(),mode=='apply')
+            else:
+                raise SystemExit('invalid mode')

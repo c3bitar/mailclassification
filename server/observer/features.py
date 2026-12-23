@@ -133,6 +133,7 @@ class Sample:
     weight: float = 1.0
     media: list = field(default_factory=list)
     group: str = ""
+    storage_hash: str = ""
 
     @property
     def aligned(self):
