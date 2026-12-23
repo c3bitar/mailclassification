@@ -18,6 +18,7 @@ FOLDERS = ("Phishing.Hide", "Spam.Hide", "Indesejados.Hide", "INBOX",
            "Spam", "Phishing", "Indesejados", "Trash.Hide")
 MAX_MESSAGE = 16 * 1024 * 1024
 VERSION = Path("/app/REVISION")
+HIDE_SOURCES = ("Trash.Hide", "Indesejados.Hide")
 LABELS = ("legitimate", "phishing", "spam", "unwanted", "withdraw")
 
 
@@ -96,7 +97,7 @@ def history(db, x):
     return {"previous": previous, "different_sender": bool(x.identity) and previous == 0 and other >= 3}
 
 
-def collect(db, legacy, reviews, target, now):
+def collect(db, legacy, reviews, target, now, schedule=False):
     import phishing
     counters = Counter()
     rows = []
@@ -128,7 +129,8 @@ def collect(db, legacy, reviews, target, now):
                 correction = None
             if folder == "Trash.Hide" and not correction and not case:
                 counters["pending"] += 1
-                continue
+                if not schedule:
+                    continue
             auth = signed_auth(data, account)
             symbols = evidence([reviews, db], k, now)
             if case and target.get("fresh"):
@@ -168,9 +170,13 @@ def collect(db, legacy, reviews, target, now):
 
 def proposal(item, result, held):
     # Transient, one cycle only. Never replay observations from the database.
-    if (item.folder not in ("INBOX", "Spam", "Indesejados") or item.label
-            or item.key in held or not item.storage_hash
-            or result["score"] < (60 if "no_recent_scan" in item.issues else 80)):
+    if item.key in held or not item.storage_hash:
+        return None
+    if item.folder in HIDE_SOURCES:
+        if item.origin == "review" and item.label in ("legitimate", "unwanted"):
+            return None
+    elif (item.folder not in ("INBOX", "Spam", "Indesejados") or item.label
+          or result["score"] < (60 if "no_recent_scan" in item.issues else 80)):
         return None
     # If the fresh scanner loses a signal, its points no longer count.
     scanner = {"pyzor", "fuzzy_denied", "rspamd_local_phishing"}
@@ -189,7 +195,7 @@ def run(db, legacy, reviews, target, schedule=False):
         db.execute("INSERT OR IGNORE INTO excluded VALUES(?)", (target["digest"],))
     if target.get("feedback"):
         feedback(db, target)
-    rows, stats, held = collect(db, legacy, reviews, target, now)
+    rows, stats, held = collect(db, legacy, reviews, target, now, schedule)
     held_groups = {x.group for x in rows if x.key in held or
                    (not target.get("feedback") and "selected" in x.flags)}
     samples, conflicts = unique([x for x in rows if x.group not in held_groups])
@@ -200,6 +206,9 @@ def run(db, legacy, reviews, target, schedule=False):
         samples = [x for i, x in enumerate(samples) if groups[i] not in blocked]
     metrics = validate(samples)
     classifier = Classifier(samples)
+    # Samples inferred from Indesejados.Hide must not vote on their own status.
+    if schedule:
+        hide_classifier = Classifier([x for x in samples if x.folder not in HIDE_SOURCES])
     metrics.update({"training_examples": len(samples), "conflicts": conflicts,
                     "reserved": len(held), "folders": dict(stats),
                     "training_sources": dict(Counter(x.origin for x in samples))})
@@ -211,6 +220,12 @@ def run(db, legacy, reviews, target, schedule=False):
         issues.update(x.issues)
         chosen = "selected" in x.flags
         x.flags.discard("selected")
+        if schedule and x.folder in HIDE_SOURCES:
+            candidate = proposal(x, hide_classifier.assess(x, history(db, x)), held)
+            if candidate:
+                candidate["reviewed_phishing"] = x.origin == "review" and x.label == "phishing"
+                proposals.append(candidate)
+            continue
         if not chosen and (x.label or x.folder.endswith(".Hide")):
             continue
         result = classifier.assess(x, history(db, x))

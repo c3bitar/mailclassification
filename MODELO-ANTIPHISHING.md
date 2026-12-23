@@ -4,7 +4,7 @@
 
 O MailClassification compara a identidade declarada pelo remetente, os dados de autenticação validados na entrega, a aparência da mensagem, a semelhança com campanhas anteriores, os anexos e a inteligência externa. O objetivo é detectar variações de campanhas conhecidas e evitar que uma fatura legítima ou um aviso governamental seja tratado como golpe por causa de uma palavra ou de um domínio.
 
-**O novo classificador opera somente em observação.** A cada 15 minutos ele registra a decisão proposta em uma base SQLite própria. Ele não entrega, move, marca, apaga ou recupera mensagens. O processo antigo de revisão e as regras de entrega continuam independentes e ativos.
+**A revisão automática roda a cada 15 minutos.** O analisador lê as caixas e calcula a pontuação. O Dovecot confere a identidade da conta, a pasta, o conteúdo, os sinais atuais do Rspamd, o antivírus e o UID antes de executar a decisão. A entrega inicial continua independente. A revisão não apaga nem recupera mensagens.
 
 ## Responsabilidades
 
@@ -18,7 +18,25 @@ O MailClassification compara a identidade declarada pelo remetente, os dados de 
 | Observador | Treino reproduzível, histórico por conta e registro das evidências e sugestões |
 | Processador de anexos | Leitura estática de PDF, OCR e QR Code em ambiente sem rede e sem caixas montadas |
 
-A execução de observação complementa `server/review.py`. Não altera os critérios já publicados para exclusão, nem utiliza os resultados experimentais na decisão do MailFolderAccess.
+### Movimentação automática
+
+Os dois serviços usam o mesmo executor em `server/review.py` e uma trava comum. A revisão anterior continua em Spam e Phishing. A etapa híbrida recebe apenas as propostas recém-calculadas para contas ativas. Um registro de observação antigo nunca dispara uma operação. O destino pertence sempre à mesma conta.
+
+| Origem | Regra da etapa híbrida | Destino |
+|---|---|---|
+| Caixa de entrada, Spam ou Lixo Eletrônico | Alto risco a partir de 80 pontos, após nova consulta | Phishing |
+| Trash.Hide ou Indesejados.Hide | Phishing externo, caso revisado como phishing ou alto risco interno | Phishing.Hide |
+| Trash.Hide ou Indesejados.Hide | Sem decisão de phishing e com indicador externo de spam | Spam.Hide |
+
+Quando faltam sinais recentes nas pastas visíveis, a partir de 60 pontos a mensagem pode passar por nova consulta. O limiar de movimentação continua em 80. O cálculo remove os pontos antigos de Pyzor, Fuzzy e heurísticas do Rspamd antes de somar os sinais atuais. O modelo preserva as amostras reservadas e as correções explícitas.
+
+A regra das Hide examina todas as mensagens elegíveis das duas origens, independentemente da idade. Ela resolve os casos de phishing antes de executar as movimentações de spam. Uma indicação genérica de spam, Bayes isolado ou a ação de rejeição do servidor não bastam. A lista de indicadores externos acompanha `external_verifier.php`. A avaliação dessas duas pastas exclui do ajuste os exemplos retirados das próprias origens. As duas Hide de destino não entram na fila. Mensagens sem decisão, com erro de leitura, verificação indisponível ou conteúdo alterado ficam na origem.
+
+O executor confere o conteúdo no destino e grava a origem, o destino, o motivo e a rodada em `movement_history`. A movimentação automática não vira uma denúncia de phishing. A rotina de exclusão do MailFolderAccess continua separada. Não há caminho automático de uma Hide para uma pasta visível.
+
+### Intervenção manual
+
+O menu do Roundcube oferece apenas Spam e Lixo Eletrônico. O webmail protege Phishing contra transferência, cópia, importação e alteração manual. Apagar continua passando pela moderação e a recuperação exige a autenticação administrativa. O registro de movimentações IMAP não modifica o aprendizado global de phishing. A política IMAP externa da instalação restringe a inserção e a retirada em Phishing. A rede interna do webmail usa os controles de moderação. Consulte as [permissões de pastas do Dovecot](https://doc.dovecot.org/2.3/configuration_manual/acl/).
 
 ## Mecanismos
 
@@ -73,7 +91,7 @@ A similaridade precisa superar a de outras classes por pelo menos 0,12. A soma f
 | Phishing.Hide | Positivos com marcação ativa `confirmed` ou `reported` no modelo anterior, ou com revisão administrativa explícita |
 | Spam.Hide | Exemplos de spam com peso 0,5, excluindo conflitos com phishing conhecido |
 | Indesejados.Hide | Exemplos de lixo eletrônico com peso 0,35 e a mesma proteção contra conflitos |
-| Trash.Hide | Pendente de revisão. Não recebe rótulo automático de treino |
+| Trash.Hide | Passa pela revisão periódica sem receber rótulo automático de treino |
 | Caixa de entrada | Histórico autenticado e grupo de controle. A autenticação sozinha não rotula uma mensagem como legítima |
 | Mensagem recuperada | Só modifica o treino após classificação explícita do administrador |
 
@@ -81,12 +99,12 @@ O treinamento percorre as pastas das contas de produção. Ele recompõe o model
 
 O novo serviço não expurga mensagens. A revisão ou a expiração de uma marcação no modelo anterior não apaga uma mensagem da Hide. A confirmação de senha para recuperar mensagens e as regras de moderação continuam no MailFolderAccess.
 
-## Validação antes da movimentação automática
+## Validação contínua
 
 - Medir separadamente a regressão logística, o limiar de revisão e o de alto risco. O agrupamento por campanha usa similaridade textual de pelo menos 0,80. A validação utiliza até cinco grupos de teste sucessivos e recalcula o vocabulário somente com o treino de cada rodada.
 - Registrar verdadeiros e falsos positivos, verdadeiros e falsos negativos, precisão e proporção de phishing detectado. Sem positivos previstos, a precisão é indefinida. Reconhecer mensagens usadas no treino não mede a detecção de golpes novos.
 - Revisar manualmente exemplos legítimos de bancos e órgãos públicos, além de mensagens de spam comum. Acompanhar separadamente os controles autenticados e reservar campanhas futuras para um teste independente. Nunca liberar um domínio inteiro com base no sufixo.
-- Manter as sugestões em observação enquanto faltarem amostras legítimas verificadas e o desempenho não tiver sido validado. A integração de movimentação exige uma etapa posterior de aprovação, com histórico e reversão. Nenhum limiar desta versão executa movimentações.
+- Acompanhar falsos positivos e casos perdidos. A operação foi autorizada com a base ainda em validação. O limiar de 80 pontos tem cobertura limitada e faltam exemplos legítimos revisados. A estimativa logística isolada não é critério de movimentação.
 
 ## Operação no servidor
 
@@ -94,7 +112,7 @@ A instalação usa Docker, systemd e as montagens da infraestrutura de produçã
 
 A base `/opt/mail-docker/mailclassification-observer/data/observer.sqlite3` armazena identificadores por hash, rótulos, histórico, evidências categóricas, resultados e métricas. Não armazena os corpos, senhas, textos extraídos, URLs, imagens ou conteúdos de QR Code. O acesso à base e aos comandos é administrativo.
 
-Para instalar uma revisão verificada do repositório no servidor, execute o instalador na raiz da cópia, passando o identificador integral do commit. O instalador confere os arquivos em `SHA384SUMS`, compila a imagem, preserva a revisão anterior e instala o agendamento. O deploy do observador é separado do autodeploy do Roundcube.
+O autodeploy instala `server/review.py`. O administrador instala `server/movement-register.py` no diretório de aprendizado do Dovecot com as permissões do registro anterior. O instalador confere os dois arquivos dentro do contêiner e o manifesto do observador, compila a imagem, preserva a versão anterior, ativa o agendamento e executa uma rodada. O deploy do observador é separado do autodeploy do Roundcube.
 
 ```sh
 bash server/install-observer "$(git rev-parse HEAD)"
@@ -111,7 +129,7 @@ bash "$observador" test conta@example.org Spam 123
 bash "$observador" feedback conta@example.org INBOX 456 legitimate
 ```
 
-Para suspender as observações sem afetar o recebimento ou a revisão antiga, execute `systemctl disable --now mailclassification-observe.timer`. A versão anterior permanece apontada por `/opt/mail-docker/mailclassification-observer/previous` após uma atualização.
+O comando `bash "$observador" plan` simula a rodada e informa as rotas, sem movimentar mensagens. Sem argumento, o comando apenas observa. A opção `apply` executa a revisão. Para suspender novas rodadas da etapa híbrida sem interromper a entrega ou a revisão anterior, execute `systemctl disable --now mailclassification-observe.timer`. A versão anterior permanece em `/opt/mail-docker/mailclassification-observer/previous`. A suspensão não desfaz movimentações anteriores. Para corrigir uma classificação, consulte o histórico e use a revisão administrativa. Qualquer recuperação de uma Hide segue o fluxo com senha.
 
 ## Testes locais
 

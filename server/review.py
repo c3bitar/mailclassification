@@ -1,4 +1,4 @@
-"""Dovecot review and high-risk promotion of visible mail."""
+"""Dovecot review of visible mail and separate, one-way Hide reclassification."""
 
 import fcntl
 from contextlib import closing
@@ -68,29 +68,70 @@ def identity(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+# Only these two hidden sources may be reclassified. No downgrade path.
+HIDE_SOURCES = ('Trash.Hide', 'Indesejados.Hide')
+VISIBLE_SOURCES = ('INBOX', 'Spam', 'Indesejados')
+# Keep in sync with MailClassificationExternalVerifier::SPAM.
+EXTERNAL_SPAM = frozenset("""
+    DBL_SPAM DBL_ABUSE_SPAM DBL_ABUSE URIBL_SBL URIBL_SBL_CSS
+    RBL_SPAMHAUS_SBL RBL_SPAMHAUS_CSS SPAMHAUS_SBL SPAMHAUS_CSS
+    FUZZY_DENIED FUZZY_FORBIDDEN PYZOR RAZOR RSPAMD_EMAILBL
+    MSBL_EBL URIBL_BLACK RBL_MAILSPIKE_WORST RBL_MAILSPIKE_VERYBAD
+""".split())
+FEED_ERROR = re.compile(
+    r'^(?:PHISHED|PHISHING|DBL|SURBL|URIBL|SPAMHAUS|RBL_SPAMHAUS|FUZZY|PYZOR|RAZOR)_'
+    r'.*(?:BLOCKED|PROHIBIT|DNSFAIL|NA_DNS|ERROR|TIMEOUT|FAIL)(?:_|$)')
+
+
 def hybrid_check(raw, candidate):
     if hashlib.sha384(raw.replace(b'\r\n', b'\n')).hexdigest() != candidate['digest']:
         return 'changed'
-    key, _ = ph.features(raw)
+    hidden = candidate['folder'] in HIDE_SOURCES
+    prior = None
+    key, _ = ph.features(raw) if len(raw) <= ph.LIMIT else (None, False)
     if key:
         with closing(sqlite3.connect('file:'+str(ph.DB)+'?mode=ro', uri=True)) as db:
-            if db.execute("SELECT 1 FROM model WHERE k=? AND label='correct' AND expires>?",
-                          (key, time.time())).fetchone():
-                return 'corrected'
+            row = db.execute('SELECT label FROM model WHERE k=? AND expires>?',
+                             (key, time.time())).fetchone()
+            prior = row[0] if row else None
+    if prior == 'correct' and not hidden:
+        return 'corrected'
     fresh = scan(raw)
     symbols = set(fresh.get('symbols') or ())
     if (not symbols or fresh.get('is_skipped') is not False or fresh.get('error')
+            or not isinstance(fresh.get('action'), str)
             or any(s.startswith(('CLAM_VIRUS', 'CLAMAV_VIRUS')) for s in symbols)):
         return 'incomplete'
     score = (candidate['base'] + 10 * ('PYZOR' in symbols)
              + 10 * ('FUZZY_DENIED' in symbols) + 20 * bool(symbols & ph.LOCAL))
     if symbols & ph.EXTERNAL:
-        score = 100
-    if score < 80:
+        result = 'external_phishing'
+    elif hidden and (prior in ('confirmed', 'reported') or candidate.get('reviewed_phishing')):
+        result = 'reviewed_phishing'
+    elif score >= 80 and prior != 'correct':
+        result = 'high_' + str(min(score, 100))
+    elif not hidden:
         return 'below_threshold'
-    if not clean_av(raw):
-        return 'av_hold'
-    return 'high_' + str(min(score, 100))
+    elif any(FEED_ERROR.match(s) for s in symbols):
+        return 'incomplete'
+    elif symbols & EXTERNAL_SPAM:
+        result = 'external_spam'
+    else:
+        return 'keep'
+    return result if clean_av(raw) else 'av_hold'
+
+
+def destination(source, result):
+    phishing = result in ('external_phishing', 'reviewed_phishing') or re.fullmatch(
+        r'high_(?:[89][0-9]|100)',result)
+    if source in HIDE_SOURCES:
+        if phishing:
+            return 'Phishing.Hide'
+        if result == 'external_spam':
+            return 'Spam.Hide'
+    elif source in VISIBLE_SOURCES and phishing:
+        return 'Phishing'
+    return None
 
 
 def validate_batch(batch):
@@ -98,8 +139,10 @@ def validate_batch(batch):
             or type(batch['run']) is not int or batch['run'] < 1):
         raise ValueError('expired or invalid batch')
     for c in batch['proposals']:
-        if (c['folder'] not in ('INBOX', 'Spam', 'Indesejados')
-                or type(c['score']) is not int or not 60 <= c['score'] <= 100
+        low = 0 if c['folder'] in HIDE_SOURCES else 60
+        if (c['folder'] not in VISIBLE_SOURCES + HIDE_SOURCES
+                or type(c.get('reviewed_phishing', False)) is not bool
+                or type(c['score']) is not int or not low <= c['score'] <= 100
                 or type(c['base']) is not int or not -10 <= c['base'] <= 220
                 or min(100, c['base']) > c['score']
                 or not re.fullmatch('[a-f0-9]{64}', c['account'])
@@ -108,16 +151,22 @@ def validate_batch(batch):
             raise ValueError('invalid proposal')
 
 
-def record_move(account, candidate, score, run):
+def record_move(account, candidate, result, run):
     # The ordinary IMAPSieve handler is not run by doveadm. Record provenance
     # separately from human feedback, without modifying any training labels.
     now = int(time.time())
     k, source = candidate['digest'], candidate['folder']
-    reason = f'hybrid_phishing:run={run}:score={score}'
+    target = destination(source, result)
+    if not target:
+        raise ValueError('unknown route')
+    reason = f'hybrid:{result}:run={run}'
     with closing(sqlite3.connect(BASE/'movement.sqlite3', timeout=10)) as db, db:
         db.execute("""INSERT INTO movement_history
             (account,message_digest,actor,source_folder,destination_folder,reason,created_at)
-            VALUES (?,?,'system',?,'Phishing',?,?)""", (account,k,source,reason,now))
+            VALUES (?,?,'system',?,?,?,?)""", (account,k,source,target,reason,now))
+        if source in HIDE_SOURCES:
+            # Keep the policy of any visible copy with the same digest intact.
+            return
         db.execute("""INSERT INTO message_policy
             (account,message_digest,manual_lock,last_actor,last_folder,evidence_digest,updated_at)
             VALUES (?,?,0,'system','Phishing',?,?)
@@ -165,32 +214,40 @@ def apply_batch(batch, accounts, apply):
     if jobs:
         checks = json.loads(as_vmail('hybrid-check', [
             (a,f,m['storageid'],c) for a,f,m,c in jobs]))
-        for (a,f,m,c),result in zip(jobs,checks,strict=True):
-            if not result.startswith('high_'):
-                counts[result] += 1
+        # Finish all phishing decisions before applying any spam moves.
+        ranked = sorted(zip(jobs,checks,strict=True), key=lambda pair: pair[1]=='external_spam')
+        for (a,f,m,c),result in ranked:
+            target = destination(f, result)
+            if not target:
+                counts[f+'_'+result] += 1
                 continue
+            route = f+'_to_'+target
             if not apply:
-                counts['planned'] += 1
+                counts['planned_'+route] += 1
                 continue
             if time.time()-batch['at'] > 660 or fetch(a,f,m['uid']) != [m]:
                 counts['changed'] += 1
                 continue
-            before = {x['uid'] for x in fetch(a,'Phishing')}
-            subprocess.run(['doveadm','move','-u',a,'Phishing','mailbox',f,
+            if not json.loads(subprocess.check_output(
+                    ['doveadm','-f','json','mailbox','list','-u',a,target],timeout=15)):
+                counts[f+'_missing_destination'] += 1
+                continue
+            before = {x['uid'] for x in fetch(a,target)}
+            subprocess.run(['doveadm','move','-u',a,target,'mailbox',f,
                             'mailbox-guid',m['mailbox-guid'],'uid',m['uid'],'not','deleted'],
                            check=True,timeout=40)
             if fetch(a,f,m['uid']):
                 counts['changed'] += 1
                 continue
-            added = [x for x in fetch(a,'Phishing') if x['uid'] not in before]
+            added = [x for x in fetch(a,target) if x['uid'] not in before]
             verified = json.loads(as_vmail('hybrid-check', [
-                (a,'Phishing',x['storageid'],{'verify':c['digest']}) for x in added]))
+                (a,target,x['storageid'],{'verify':c['digest']}) for x in added]))
             if 'verified' not in verified:
                 raise RuntimeError('destination verification failed')
-            as_vmail('hybrid-record',[a,c,int(result[5:]),batch['run']])
-            counts['moved_'+f] += 1
+            as_vmail('hybrid-record',[a,c,result,batch['run']])
+            counts['moved_'+route] += 1
     print(json.dumps(dict(hybrid='apply' if apply else 'plan',run=batch['run'],counts=counts)))
-    if any(k.startswith('error-') for k in counts):
+    if any('_error-' in k or k.endswith('_missing_destination') for k in counts):
         raise RuntimeError('verification failed')
 
 

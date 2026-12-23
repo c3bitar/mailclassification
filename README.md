@@ -2,9 +2,9 @@
 
 Plugin de classificação manual, reclassificação automática periódica e visualização protegida da pasta de phishing. Distribuído sob licença MIT.
 
-## Observação de phishing
+## Classificação automática de phishing
 
-O [modelo interno de detecção de phishing](MODELO-ANTIPHISHING.md) avalia identidade, autenticação, campanhas semelhantes, imagens, documentos e sinais externos. A cada 15 minutos, o observador registra sugestões sem mover mensagens. A instalação e os testes ficam documentados no mesmo guia.
+O [modelo interno de detecção de phishing](MODELO-ANTIPHISHING.md) avalia identidade, autenticação, campanhas semelhantes, imagens, documentos e sinais externos. A cada 15 minutos, o Dovecot valida as propostas e move casos de alto risco para Phishing. A revisão das Hide segue regras próprias. A instalação e os testes ficam documentados no mesmo guia.
 
 ## Funcionalidades
 
@@ -33,6 +33,10 @@ A compatibilidade com versões e temas específicos do Roundcube deve ser valida
 O serviço revê as pastas Spam e Phishing a cada 15 minutos. Seu código-fonte é `server/review.py`, mantido neste repositório e distribuído pelo autodeploy para `/etc/dovecot/learning/review.py`, o caminho executado pelo serviço systemd `mail-docker-review`. O script roda dentro do Dovecot; os helpers de aprendizado compartilhados continuam em `/etc/dovecot/learning`.
 
 O processo pode mover mensagens entre Spam, Phishing e Indesejados conforme o resultado da nova análise. Ele não apaga mensagens nem executa a limpeza das pastas Hide. Movimentos do usuário e a simples presença na pasta Phishing não ensinam phishing nem corrigem o modelo global. A revisão administrativa explícita e os sinais verificados continuam disponíveis.
+
+### Reclassificação entre Hide
+
+A cada 15 minutos, a etapa híbrida avalia somente `Trash.Hide` e `Indesejados.Hide` como origens ocultas. Casos de phishing vão primeiro para `Phishing.Hide`. Entre os demais, apenas spam identificado externamente vai para `Spam.Hide`. Uma mensagem sem indicação suficiente permanece na origem. As caixas ocultas nunca alimentam pastas visíveis por essa rotina. O [guia operacional](MODELO-ANTIPHISHING.md) detalha a prioridade, as condições e os comandos.
 
 ## Verificação na exclusão
 
@@ -116,7 +120,7 @@ Se não utilizar inteligência de ameaças, omita a montagem do cache e configur
 1. Abra uma caixa com mensagens de teste e selecione uma mensagem: o menu Classificar deve ser habilitado.
 2. Confira cada destino usando mensagens descartáveis, inclusive a pasta especial Spam.
 3. Visualize uma mensagem HTML de teste na pasta Phishing; confira que links e imagens não são carregados diretamente pelo corpo protegido.
-4. Teste o aviso ao mover mensagens para fora da pasta Phishing e o cancelamento da operação.
+4. Confira o bloqueio ao tentar mover e copiar de ou para Phishing, inclusive em seleções mistas. Teste a exclusão pela moderação.
 5. Confirme que e-mails de outras pastas e os demais plugins continuam funcionando.
 6. Se houver cache de inteligência, teste resultados válidos, expirados e ausência do socket. Confira os logs do Roundcube e PHP.
 

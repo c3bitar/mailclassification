@@ -14,7 +14,7 @@ from unittest.mock import patch, Mock
 SERVER = Path(__file__).resolve().parents[1] / 'server'
 spec = importlib.util.spec_from_file_location('review',SERVER/'review.py')
 rv = importlib.util.module_from_spec(spec)
-ph = Mock(DB='/unused/phishing.sqlite3',EXTERNAL={'DBL_PHISH'},LOCAL={'PHISHING'})
+ph = Mock(LIMIT=2097152,DB='/unused/phishing.sqlite3',EXTERNAL={'DBL_PHISH'},LOCAL={'PHISHING'})
 with patch.dict(sys.modules,{'phishing':ph}), patch.object(runpy,'run_path',return_value={'eligible':None}):
     spec.loader.exec_module(rv)
 
@@ -41,19 +41,77 @@ class Review(unittest.TestCase):
 
     def test_scanner(self):
         with patch.object(rv,'scan') as scan, patch.object(rv,'clean_av',return_value=True) as av:
-            scan.return_value = dict(symbols=['PYZOR'],is_skipped=False)
+            scan.return_value = dict(action='reject',symbols=['PYZOR'],is_skipped=False)
             for base,result in [(70,'high_80'),(69,'below_threshold')]:
                 self.assertEqual(rv.hybrid_check(self.raw,dict(self.c,base=base)),result)
             av.return_value = False
             self.assertEqual(rv.hybrid_check(self.raw,self.c),'av_hold')
             av.return_value = True
             for symbols in [[],['CLAM_VIRUS'],['CLAMAV_VIRUS','PYZOR']]:
-                scan.return_value = dict(symbols=symbols,is_skipped=False)
+                scan.return_value = dict(action='reject',symbols=symbols,is_skipped=False)
                 self.assertEqual(rv.hybrid_check(self.raw,self.c),'incomplete')
-            scan.return_value = dict(symbols=['PYZOR'],is_skipped=True)
+            scan.return_value = dict(action='reject',symbols=['PYZOR'],is_skipped=True)
             self.assertEqual(rv.hybrid_check(self.raw,self.c),'incomplete')
             self.assertEqual(rv.hybrid_check(b'different',self.c),'changed')
             ph.classify.assert_not_called()
+
+    def test_hidden_priority(self):
+        for folder in ('Trash.Hide','Indesejados.Hide'):
+            c = dict(self.c, folder=folder, base=0,score=0)
+            rv.validate_batch(dict(self.batch, proposals=[c]))
+            with patch.object(rv,'scan') as scanner, patch.object(rv,'clean_av',return_value=True):
+                for sym,score,expected in [
+                    (['DBL_PHISH','PYZOR'],0,'Phishing.Hide'),
+                    (['DBL_PHISH','PYZOR_FAIL'],0,'Phishing.Hide'),
+                    (['PHISHING','DBL_SPAM'],65,'Phishing.Hide'),
+                    (['FUZZY_DENIED'],70,'Phishing.Hide'),
+                    (['PYZOR'],0,'Spam.Hide'),
+                    (['DBL_SPAM'],0,'Spam.Hide'),
+                    (['PYZOR','PHISHED_OPENPHISH_TIMEOUT'],0,None),
+                    (['BAYES_SPAM','R_DKIM_ALLOW'],0,None),
+                    (['PHISHING'],0,None),
+                ]:
+                    with self.subTest(folder=folder,sym=sym,score=score):
+                        scanner.return_value = dict(symbols=sym,action='reject',is_skipped=False)
+                        result = rv.hybrid_check(self.raw,dict(c,base=score))
+                        self.assertEqual(rv.destination(folder,result),expected)
+                scanner.return_value = dict(symbols=['PYZOR'],action='reject',is_skipped=False)
+                res = rv.hybrid_check(self.raw,dict(c,reviewed_phishing=True))
+                self.assertEqual(rv.destination(folder,res),'Phishing.Hide')
+        ph.classify.assert_not_called()
+
+    def test_isolation(self):
+        for folder in ('Phishing.Hide', 'Spam.Hide','Trash','Other','Phishing'):
+            for result in ('external_spam','external_phishing','high_95'):
+                self.assertIsNone(rv.destination(folder,result))
+        for folder in rv.VISIBLE_SOURCES:
+            self.assertIsNone(rv.destination(folder,'external_spam'))
+        for folder in rv.HIDE_SOURCES:
+            self.assertIsNone(rv.destination(folder,'high_79'))
+            self.assertIsNone(rv.destination(folder,'error-OSError'))
+
+    def test_hide_application_order(self):
+        candidates = [dict(self.c,folder=f) for f in rv.HIDE_SOURCES]
+        moves = []
+        def fetch(a,folder,uid=None):
+            if folder in rv.HIDE_SOURCES:
+                return [] if folder in moves else [self.item]
+            return [self.item] if len(moves) == (1 if folder=='Phishing.Hide' else 2) else []
+        def moved(cmd, **kwargs):
+            self.assertEqual(cmd[4],['Phishing.Hide','Spam.Hide'][len(moves)])
+            moves.append(cmd[6])
+        with patch.object(rv,'fetch',side_effect=fetch), \
+             patch.object(rv.subprocess,'check_output',return_value=b'[{"mailbox":"ok"}]'), \
+             patch.object(rv,'as_vmail',side_effect=[b'["external_spam","external_phishing"]',
+                b'["verified"]',b'',b'["verified"]',b'']),patch.object(rv.subprocess,'run',side_effect=moved):
+            rv.apply_batch(dict(self.batch,proposals=candidates),[self.account],True)
+        self.assertEqual(moves,['Indesejados.Hide','Trash.Hide'])
+
+    def test_same_external_spam_list_as_webmail(self):
+        import re
+        php=(SERVER.parent/'external_verifier.php').read_text()
+        block=php.split('private const SPAM = [')[1].split('];')[0]
+        self.assertEqual(rv.EXTERNAL_SPAM, set(re.findall("'([A-Z0-9_]+)'",block)))
 
     def test_correction(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(rv,'scan') as scan:
@@ -81,7 +139,8 @@ class Review(unittest.TestCase):
     def test_move(self):
         for folder in ['INBOX','Indesejados','Spam']:
             self.c['folder'] = folder
-            with patch.object(rv,'fetch',side_effect=[[self.item],[self.item],[],[],[self.item]]), \
+            with patch.object(rv.subprocess,'check_output',return_value=b'[{"mailbox":"Phishing"}]'), \
+                 patch.object(rv,'fetch',side_effect=[[self.item],[self.item],[],[],[self.item]]), \
                  patch.object(rv,'as_vmail',side_effect=[b'["high_95"]',b'["verified"]',b'']) as worker,patch.object(rv.subprocess,'run') as move:
                 rv.apply_batch(self.batch,[self.account],True)
                 self.assertEqual(move.call_args.args[0],['doveadm','move','-u',self.account,'Phishing',
@@ -93,9 +152,13 @@ class Review(unittest.TestCase):
             with closing(sqlite3.connect(Path(tmp)/'movement.sqlite3')) as db, db:
                 db.execute('create table message_policy(account,message_digest,manual_lock,last_actor,last_folder,evidence_digest,updated_at,primary key(account,message_digest))')
                 db.execute('create table movement_history(account,message_digest,actor,source_folder,destination_folder,reason,created_at)')
-                rv.record_move(self.account,self.c,85,11)
+                rv.record_move(self.account,self.c,'high_85',11)
                 self.assertEqual(db.execute('select last_actor,manual_lock,last_folder from message_policy').fetchone(),('system',0,'Phishing'))
-                self.assertEqual(db.execute('select source_folder,reason from movement_history').fetchone(),('Spam','hybrid_phishing:run=11:score=85'))
+                self.assertEqual(db.execute('select source_folder,reason from movement_history').fetchone(),('Spam','hybrid:high_85:run=11'))
+
+                rv.record_move(self.account,dict(self.c,folder='Trash.Hide'),'external_spam',12)
+                self.assertEqual(db.execute('select last_folder from message_policy').fetchone(),('Phishing',))
+                self.assertEqual(db.execute("select destination_folder from movement_history where source_folder='Trash.Hide'").fetchone(), ('Spam.Hide',))
 
 if __name__=='__main__':
     unittest.main()
