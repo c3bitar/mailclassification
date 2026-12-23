@@ -25,12 +25,12 @@ Os dois serviços usam o mesmo executor em `server/review.py` e uma trava comum.
 | Origem | Regra da etapa híbrida | Destino |
 |---|---|---|
 | Caixa de entrada, Spam ou Lixo Eletrônico | Alto risco a partir de 80 pontos, após nova consulta | Phishing |
-| Trash.Hide ou Indesejados.Hide | Phishing externo, caso revisado como phishing ou alto risco interno | Phishing.Hide |
+| Trash.Hide, Indesejados.Hide ou Spam.Hide | Phishing externo, caso revisado como phishing ou alto risco interno | Phishing.Hide |
 | Trash.Hide ou Indesejados.Hide | Sem decisão de phishing e com indicador externo de spam | Spam.Hide |
 
 Quando faltam sinais recentes nas pastas visíveis, a partir de 60 pontos a mensagem pode passar por nova consulta. O limiar de movimentação continua em 80. O cálculo remove os pontos antigos de Pyzor, Fuzzy e heurísticas do Rspamd antes de somar os sinais atuais. O modelo preserva as amostras reservadas e as correções explícitas.
 
-A regra das Hide examina todas as mensagens elegíveis das duas origens, independentemente da idade. Ela resolve os casos de phishing antes de executar as movimentações de spam. Uma indicação genérica de spam, Bayes isolado ou a ação de rejeição do servidor não bastam. A lista de indicadores externos acompanha `external_verifier.php`. A avaliação dessas duas pastas exclui do ajuste os exemplos retirados das próprias origens. As duas Hide de destino não entram na fila. Mensagens sem decisão, com erro de leitura, verificação indisponível ou conteúdo alterado ficam na origem.
+A regra das Hide examina todas as mensagens elegíveis das três origens, independentemente da idade. Ela resolve os casos de phishing antes de executar as movimentações de spam. Uma indicação genérica de spam, Bayes isolado ou a ação de rejeição do servidor não bastam. A lista de indicadores externos acompanha `external_verifier.php`. O modelo usado em cada origem exclui do ajuste os exemplos da própria pasta. De `Spam.Hide` só é possível avançar para `Phishing.Hide`. A rotina automática nunca retira mensagens de `Phishing.Hide`. Mensagens sem decisão, com erro de leitura, verificação indisponível ou conteúdo alterado ficam na origem.
 
 O executor confere o conteúdo no destino e grava a origem, o destino, o motivo e a rodada em `movement_history`. A movimentação automática não vira uma denúncia de phishing. A rotina de exclusão do MailFolderAccess continua separada. Não há caminho automático de uma Hide para uma pasta visível.
 
@@ -129,7 +129,7 @@ bash "$observador" test conta@example.org Spam 123
 bash "$observador" feedback conta@example.org INBOX 456 legitimate
 ```
 
-O comando `bash "$observador" plan` simula a rodada e informa as rotas, sem movimentar mensagens. Sem argumento, o comando apenas observa. A opção `apply` executa a revisão. Para suspender novas rodadas da etapa híbrida sem interromper a entrega ou a revisão anterior, execute `systemctl disable --now mailclassification-observe.timer`. A versão anterior permanece em `/opt/mail-docker/mailclassification-observer/previous`. A suspensão não desfaz movimentações anteriores. Para corrigir uma classificação, consulte o histórico e use a revisão administrativa. Qualquer recuperação de uma Hide segue o fluxo com senha.
+O comando `bash "$observador" plan` simula a rodada e informa as rotas, sem movimentar mensagens. Sem argumento, o comando apenas observa. A opção `apply` executa a revisão. Use `apply-hide` para limitar as movimentações da rodada às Hide. O instalador aceita `--hide-only` após o commit para aplicar esse limite apenas na primeira execução. Para suspender novas rodadas da etapa híbrida sem interromper a entrega ou a revisão anterior, execute `systemctl disable --now mailclassification-observe.timer`. A versão anterior permanece em `/opt/mail-docker/mailclassification-observer/previous`. A suspensão não desfaz movimentações anteriores. Para corrigir uma classificação, consulte o histórico e use a revisão administrativa. Qualquer recuperação de uma Hide segue o fluxo com senha.
 
 ## Testes locais
 

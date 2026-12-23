@@ -20,7 +20,7 @@ trap 'exit 1' INT TERM
 install -d -m 0700 -o 5000 -g 5000 "$dir/media" "$dir/input"
 args=()
 mode=observe
-if [[ $# == 1 && ( $1 == apply || $1 == plan ) ]]; then
+if [[ $# == 1 && ( $1 == apply || $1 == apply-hide || $1 == plan ) ]]; then
     mode=$1
     args=(schedule)
 elif (( $# )); then

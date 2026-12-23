@@ -18,7 +18,8 @@ FOLDERS = ("Phishing.Hide", "Spam.Hide", "Indesejados.Hide", "INBOX",
            "Spam", "Phishing", "Indesejados", "Trash.Hide")
 MAX_MESSAGE = 16 * 1024 * 1024
 VERSION = Path("/app/REVISION")
-HIDE_SOURCES = ("Trash.Hide", "Indesejados.Hide")
+SPAM_SOURCES = ("Trash.Hide", "Indesejados.Hide")
+HIDE_SOURCES = (*SPAM_SOURCES, "Spam.Hide")
 LABELS = ("legitimate", "phishing", "spam", "unwanted", "withdraw")
 
 
@@ -206,9 +207,11 @@ def run(db, legacy, reviews, target, schedule=False):
         samples = [x for i, x in enumerate(samples) if groups[i] not in blocked]
     metrics = validate(samples)
     classifier = Classifier(samples)
-    # Samples inferred from Indesejados.Hide must not vote on their own status.
+    # Keep the existing classifier for Trash/Indesejados. Spam.Hide must
+    # not use the weak spam labels inferred from that same folder.
     if schedule:
-        hide_classifier = Classifier([x for x in samples if x.folder not in HIDE_SOURCES])
+        hide_classifier = Classifier([x for x in samples if x.folder not in SPAM_SOURCES])
+        spam_classifier = Classifier([x for x in samples if x.folder != "Spam.Hide"])
     metrics.update({"training_examples": len(samples), "conflicts": conflicts,
                     "reserved": len(held), "folders": dict(stats),
                     "training_sources": dict(Counter(x.origin for x in samples))})
@@ -221,7 +224,8 @@ def run(db, legacy, reviews, target, schedule=False):
         chosen = "selected" in x.flags
         x.flags.discard("selected")
         if schedule and x.folder in HIDE_SOURCES:
-            candidate = proposal(x, hide_classifier.assess(x, history(db, x)), held)
+            reviewer = spam_classifier if x.folder == "Spam.Hide" else hide_classifier
+            candidate = proposal(x, reviewer.assess(x, history(db, x)), held)
             if candidate:
                 candidate["reviewed_phishing"] = x.origin == "review" and x.label == "phishing"
                 proposals.append(candidate)

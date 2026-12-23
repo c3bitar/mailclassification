@@ -31,7 +31,7 @@ class Review(unittest.TestCase):
         ph.classify.return_value = False
 
     def test_boundary(self):
-        for key,value in [('folder','Spam.Hide'),('folder','Phishing'),('folder','Trash'),
+        for key,value in [('folder','Spam.Hide.Extra'),('folder','Phishing'),('folder','Trash'),
                           ('folder','Phishing.Hide'),('account','other'),('storage','bad'),('score',59),
                           ('base',120)]:
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -80,8 +80,31 @@ class Review(unittest.TestCase):
                 self.assertEqual(rv.destination(folder,res),'Phishing.Hide')
         ph.classify.assert_not_called()
 
+    def test_spam_hide_only_moves_for_phishing(self):
+        c = dict(self.c,folder='Spam.Hide',base=0,score=0)
+        rv.validate_batch(dict(self.batch,proposals=[c]))
+        with patch.object(rv,'scan') as scan, patch.object(rv,'clean_av',return_value=True):
+            scan.return_value = dict(symbols=['PYZOR'],action='reject',is_skipped=False)
+            self.assertEqual(rv.hybrid_check(self.raw,c),'keep')
+            self.assertIsNone(rv.destination('Spam.Hide','external_spam'))
+            for reason in ('external_phishing','reviewed_phishing','high_80'):
+                self.assertEqual(rv.destination('Spam.Hide',reason),'Phishing.Hide')
+            scan.return_value['symbols'].append('DBL_PHISH')
+            self.assertEqual(rv.hybrid_check(self.raw,c),'external_phishing')
+
+    def test_hide_only_application(self):
+        c = dict(self.c,folder='Spam.Hide')
+        batch = dict(self.batch,proposals=[self.c,c])
+        with patch.object(rv,'fetch',side_effect=[[self.item],[self.item],[],[],[self.item]]), \
+             patch.object(rv.subprocess,'check_output',return_value=b'[{"mailbox":"Phishing.Hide"}]'), \
+             patch.object(rv,'as_vmail',side_effect=[b'["reviewed_phishing"]',b'["verified"]',b'']), \
+             patch.object(rv.subprocess,'run') as move:
+            rv.apply_batch(batch,[self.account],True,hide_only=True)
+            self.assertEqual(move.call_count,1)
+            self.assertEqual(move.call_args.args[0][4:7],['Phishing.Hide','mailbox','Spam.Hide'])
+
     def test_isolation(self):
-        for folder in ('Phishing.Hide', 'Spam.Hide','Trash','Other','Phishing'):
+        for folder in ('Phishing.Hide','Trash','Other','Phishing'):
             for result in ('external_spam','external_phishing','high_95'):
                 self.assertIsNone(rv.destination(folder,result))
         for folder in rv.VISIBLE_SOURCES:
@@ -91,10 +114,10 @@ class Review(unittest.TestCase):
             self.assertIsNone(rv.destination(folder,'error-OSError'))
 
     def test_hide_application_order(self):
-        candidates = [dict(self.c,folder=f) for f in rv.HIDE_SOURCES]
+        candidates = [dict(self.c,folder=f) for f in rv.SPAM_SOURCES]
         moves = []
         def fetch(a,folder,uid=None):
-            if folder in rv.HIDE_SOURCES:
+            if folder in rv.SPAM_SOURCES:
                 return [] if folder in moves else [self.item]
             return [self.item] if len(moves) == (1 if folder=='Phishing.Hide' else 2) else []
         def moved(cmd, **kwargs):

@@ -37,10 +37,10 @@ class Signals(unittest.TestCase):
 
     def test_scheduled_candidates(self):
         x = Sample("d", "user", "Spam", 1, storage_hash="source")
-        for folder in ("Spam.Hide", "Phishing.Hide", "Trash", "Phishing"):
+        for folder in ("Phishing.Hide", "Trash", "Phishing"):
             x.folder = folder
             self.assertIsNone(observer.proposal(x, {"score": 100}, set()))
-        for folder in ("Trash.Hide", "Indesejados.Hide"):
+        for folder in ("Trash.Hide", "Indesejados.Hide", "Spam.Hide"):
             x.folder = folder
             result = dict(score=0, reasons={})
             self.assertEqual(observer.proposal(x, result, set())["folder"], folder)

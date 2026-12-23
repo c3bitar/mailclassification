@@ -45,5 +45,9 @@ done
 systemctl daemon-reload
 flock -u 8
 systemctl enable --now mailclassification-observe.timer
-systemctl start mailclassification-observe.service
+if [[ "${2:-}" == --hide-only ]]; then
+    bash "$release/launch" apply-hide
+else
+    systemctl start mailclassification-observe.service
+fi
 systemctl is-active mailclassification-observe.timer

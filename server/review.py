@@ -68,8 +68,9 @@ def identity(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-# Only these two hidden sources may be reclassified. No downgrade path.
-HIDE_SOURCES = ('Trash.Hide', 'Indesejados.Hide')
+# Spam.Hide can only be promoted to Phishing.Hide. Never downgrade phishing.
+SPAM_SOURCES = ('Trash.Hide', 'Indesejados.Hide')
+HIDE_SOURCES = (*SPAM_SOURCES, 'Spam.Hide')
 VISIBLE_SOURCES = ('INBOX', 'Spam', 'Indesejados')
 # Keep in sync with MailClassificationExternalVerifier::SPAM.
 EXTERNAL_SPAM = frozenset("""
@@ -114,7 +115,7 @@ def hybrid_check(raw, candidate):
         return 'below_threshold'
     elif any(FEED_ERROR.match(s) for s in symbols):
         return 'incomplete'
-    elif symbols & EXTERNAL_SPAM:
+    elif candidate['folder'] in SPAM_SOURCES and symbols & EXTERNAL_SPAM:
         result = 'external_spam'
     else:
         return 'keep'
@@ -127,7 +128,7 @@ def destination(source, result):
     if source in HIDE_SOURCES:
         if phishing:
             return 'Phishing.Hide'
-        if result == 'external_spam':
+        if source in SPAM_SOURCES and result == 'external_spam':
             return 'Spam.Hide'
     elif source in VISIBLE_SOURCES and phishing:
         return 'Phishing'
@@ -190,16 +191,17 @@ def as_vmail(mode, data):
     return proc.stdout
 
 
-def apply_batch(batch, accounts, apply):
+def apply_batch(batch, accounts, apply, hide_only=False):
     validate_batch(batch)
     if not accounts or any(not re.fullmatch(r'[\w.+-]+@[\w.-]+', a)
                            or any(x in ('.','..') for x in a.split('@')) for a in accounts):
         raise ValueError('invalid mailbox list')
     active = {identity(a.lower()): a for a in accounts}
-    counts = collections.Counter(proposals=len(batch['proposals']))
+    proposals = [c for c in batch['proposals'] if not hide_only or c['folder'] in HIDE_SOURCES]
+    counts = collections.Counter(proposals=len(proposals))
     sources = {}
     jobs = []
-    for c in batch['proposals']:
+    for c in proposals:
         account, folder = active.get(c['account']), c['folder']
         if not account:
             counts['inactive'] += 1
@@ -335,9 +337,10 @@ if __name__=='__main__':
     else:
         with open('/run/mailclassification-review.lock', 'a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if mode in ('hybrid-apply','hybrid-plan'):
+            if mode in ('hybrid-apply','hybrid-plan','hybrid-apply-hide'):
                 batch = json.loads(sys.stdin.readline(8*1024*1024))
-                apply_batch(batch,sys.stdin.read().splitlines(),mode=='hybrid-apply')
+                apply_batch(batch,sys.stdin.read().splitlines(),mode!='hybrid-plan',
+                            hide_only=mode=='hybrid-apply-hide')
             elif mode in ('apply','plan','dry-run','check'):
                 review(sys.stdin.read().splitlines(),mode=='apply')
             else:

@@ -36,7 +36,7 @@ O processo pode mover mensagens entre Spam, Phishing e Indesejados conforme o re
 
 ### Reclassificação entre Hide
 
-A cada 15 minutos, a etapa híbrida avalia somente `Trash.Hide` e `Indesejados.Hide` como origens ocultas. Casos de phishing vão primeiro para `Phishing.Hide`. Entre os demais, apenas spam identificado externamente vai para `Spam.Hide`. Uma mensagem sem indicação suficiente permanece na origem. As caixas ocultas nunca alimentam pastas visíveis por essa rotina. O [guia operacional](MODELO-ANTIPHISHING.md) detalha a prioridade, as condições e os comandos.
+A cada 15 minutos, a etapa híbrida avalia `Trash.Hide`, `Indesejados.Hide` e `Spam.Hide` como origens ocultas. Casos de phishing vão primeiro para `Phishing.Hide`. Nas duas primeiras pastas, o spam identificado externamente vai para `Spam.Hide`. A revisão de `Spam.Hide` só move phishing. Uma mensagem sem indicação suficiente permanece na origem. As caixas ocultas nunca alimentam pastas visíveis por essa rotina. O [guia operacional](MODELO-ANTIPHISHING.md) detalha a prioridade, as condições e os comandos.
 
 ## Verificação na exclusão
 
